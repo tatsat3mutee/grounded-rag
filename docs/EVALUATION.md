@@ -184,6 +184,17 @@ and 693 claims that have a relevant abstract.
 | Postgres `ts_rank_cd`, title and body | 0.724 | 0.499 | 0.549 |
 | **BM25 in Postgres, title and body (now)** | **0.937** | **0.829** | **0.852** |
 
+Does hybrid still help with real embeddings? On a subset (600 abstracts, 100 claims, Qwen3-Embedding-0.6B, k = 6; the vector leg was an exact scan outside the service):
+
+| Mode | Recall@6 | MRR@6 |
+|---|---|---|
+| Vector | 1.000 | 0.907 |
+| BM25 | 0.975 | 0.945 |
+| **Hybrid (RRF)** | 0.990 | **0.955** |
+
+Hybrid has the best MRR, but on 100 claims these differences are within noise. Read it as "hybrid is not worse than the better leg",
+not as proof of a gain. The query instruction made no clear difference on this subset either.
+
 Latency of the BM25 query was 4.7 ms p50 and 9.5 ms p95. The reasoning is in [ADR 13](adr/0013-bm25-in-plain-sql.md).
 
 ## Next steps for the evaluation

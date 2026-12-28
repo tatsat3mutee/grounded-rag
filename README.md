@@ -192,7 +192,7 @@ other. Method, the 46k-chunk run, and the iterative-scan evidence: [docs/PERFORM
 
 ## Quality gates
 
-`./mvnw verify` (CI on every push) runs 126 tests and fails the build on any of these:
+`./mvnw verify` (CI on every push) runs 157 tests and fails the build on any of these:
 
 - **Architecture rules (ArchUnit):** domain packages carry no Spring web or security types, only
   the store touches JDBC, and there are no package cycles.
@@ -207,7 +207,7 @@ other. Method, the 46k-chunk run, and the iterative-scan evidence: [docs/PERFORM
   and conversation memory on both the in-process and JDBC repositories.
 - **A streaming test over a real socket.** It catches the SSE/async-dispatch security bug that MockMvc cannot.
 - **The evaluation quality gate** on the golden set, on both stores.
-- **Line coverage ≥ 85%** (JaCoCo; currently about 92%).
+- **Line coverage ≥ 85%** (JaCoCo; currently about 93%).
 
 ## Project layout
 
