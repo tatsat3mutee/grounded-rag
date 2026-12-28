@@ -5,8 +5,8 @@
 `LatencyBenchmark` (run on demand, not part of the build):
 
 1. Indexes a synthetic corpus into real Postgres + pgvector (Testcontainers) and into the in-memory
-   store. The corpus is the 8 evaluation documents varied per copy, spread across 4 spaces.
-2. Runs the 37 golden questions × 5 rounds, after 3 warm-up rounds, through the retriever and the
+   store. The corpus is the evaluation documents varied per copy, spread across 4 spaces.
+2. Runs the golden questions × 5 rounds, after 3 warm-up rounds, through the retriever and the
    full answer path. Questions are made unique per round, so the answer cache never serves them.
 
 It uses the offline models (hashing-v1 embeddings, extractive answers). The numbers are therefore
@@ -26,7 +26,9 @@ are written to `target/benchmark.md`.
 
 | Store | Docs | Chunks | Ingest | Retrieve p50 / p95 / p99 | Full answer p50 / p95 / p99 |
 |---|---|---|---|---|---|
-| Postgres (HNSW + GIN), JDK 25 | 2,000 | 9,250 | 344 chunks/s | 12.9 / 38.8 / 41.5 ms | 22.5 / 75.3 / 84.6 ms |
+| **Postgres (HNSW + BM25 index), JDK 25, current** | 2,000 | 9,250 | 386 chunks/s | **8.6 / 15.7 / 16.9 ms** | **18.4 / 31.6 / 37.8 ms** |
+| In-memory (exact scan), JDK 25, current | 2,000 | 9,250 | | 11.2 / 14.8 / 18.8 ms | 30.2 / 39.2 / 44.4 ms |
+| Postgres (HNSW + `ts_rank_cd`), JDK 25 | 2,000 | 9,250 | 344 chunks/s | 12.9 / 38.8 / 41.5 ms | 22.5 / 75.3 / 84.6 ms |
 | In-memory (exact scan), JDK 25 | 2,000 | 9,250 | 4,693 chunks/s | 13.9 / 21.1 / 31.6 ms | 33.8 / 55.3 / 68.7 ms |
 | Postgres (HNSW + GIN), JDK 21 | 2,000 | 9,250 | 382 chunks/s | 12.5 / 36.3 / 45.9 ms | 18.5 / 57.1 / 86.5 ms |
 | In-memory (exact scan), JDK 21 | 2,000 | 9,250 | 4,165 chunks/s | 10.4 / 16.3 / 21.3 ms | 27.5 / 44.2 / 48.1 ms |
@@ -35,12 +37,18 @@ are written to `target/benchmark.md`.
 
 | Store | Vector search p50 / p95 | Keyword search p50 / p95 |
 |---|---|---|
-| Postgres, 9,250 chunks, JDK 25 | 2.5 / 5.8 ms | 8.5 / 29.3 ms |
+| **Postgres, 9,250 chunks, JDK 25, current (BM25 index)** | 6.3 / 7.0 ms | **4.2 / 13.3 ms** |
+| Postgres, 9,250 chunks, JDK 25, `ts_rank_cd` | 2.5 / 5.8 ms | 8.5 / 29.3 ms |
 | In-memory, 9,250 chunks, JDK 25 | 6.9 / 9.3 ms | 12.7 / 20.4 ms |
 | Postgres, 9,250 chunks, JDK 21 | 2.1 / 5.2 ms | 9.5 / 30.4 ms |
 | In-memory, 9,250 chunks, JDK 21 | 5.2 / 5.8 ms | 7.2 / 9.7 ms |
 | Postgres, 46,250 chunks | 6.0 / 33.5 ms | **39.5 / 151.0 ms** |
 | In-memory, 46,250 chunks | 44.1 / 64.9 ms | 81.0 / 121.5 ms |
+
+The "current" rows were measured after `ts_rank_cd` was replaced by the BM25 inverted index (ADR 13),
+in a later session than the older rows and possibly on different hardware, also with 4 CPUs. Compare the shape rather than the last
+millisecond: the vector leg, which did not change, measured slower there, while the keyword leg's median and tail
+more than halved. The 46k-chunk run and the profiling notes below predate the BM25 index and were not repeated.
 
 **JDK 21 vs 25 on the query path:** the same within the noise of this shared 4-CPU machine.
 Postgres retrieval p50 is 12.5 vs 12.9 ms. The in-memory figures moved by a few milliseconds
@@ -50,7 +58,7 @@ measured on JDK 21.
 
 **Reading the 46k run:**
 - **Vector search scales well,** from 2.1 to 6.0 ms p50 for 5x the data, as expected from HNSW.
-- **Keyword search becomes the bottleneck.** An OR query has to score every matching row before
+- **Keyword search became the bottleneck with `ts_rank_cd`.** An OR query has to score every matching row before
   it can take the top 30, and this synthetic corpus is a worst case: every document is a variant of
   one of 8 sources, so a common term matches about 1 in 8 of all chunks. Real corpora have far more
   varied vocabulary, but the scaling shape is real. See the capacity notes for the fix path.
@@ -123,15 +131,14 @@ error is raised; the answer just becomes "I couldn't find anything".
   backfill, load with the index dropped and `CREATE INDEX CONCURRENTLY` afterwards, use `COPY`,
   and raise `maintenance_work_mem`. Normal uploads go through the bounded worker pool, so a large
   upload never slows queries.
-- **Keyword search is the leg to fix first at scale** (the 46k run shows it). `ts_rank_cd` must
-  score every row the OR query matches. Options, in order of effort:
-  1. Drop very high-frequency terms from the OR query. They add almost nothing to ranking, and they
-     are what inflates the match set.
-  2. Switch to `ts_rank`, which is cheaper than cover density, and compare on the golden set.
-  3. Use a real BM25 index with top-k pruning (block-max WAND), such as ParadeDB `pg_search` inside
-     Postgres, or OpenSearch. These return the top k without scoring every match. It is a new
-     `keywordSearch` implementation behind the same `KnowledgeStore` port, validated by the same
-     contract test and evaluation gate.
+- **Keyword search has no top-k pruning.** The BM25 index makes each match cheap (an index-only
+  lookup instead of ranking a `tsvector` per row), but a query still scores every chunk that contains
+  one of its terms. On SciFact (5,183 real abstracts) it takes 4.7 ms p50 and 9.5 ms p95. When it
+  dominates at scale, use an index with block-max pruning: `pg_textsearch` first, because it stays
+  inside Postgres and has a permissive license. It is a new `keywordSearch` behind the same port, checked by the same
+  contract test and evaluation gate (ADR 13).
+- **The cross-encoder dominates latency on a CPU:** see [EVALUATION](EVALUATION.md). Give it a GPU, or
+  keep `rag.rerank.max-candidates` low.
 - **The in-memory store is for development and tests.** It scans every chunk, and its BM25
   statistics are recomputed per query.
 - **Per-request memory is bounded** by `candidate-k`, `top-k` and `context.max-tokens`, not by

@@ -1,0 +1,7 @@
+Region code,Location,Data residency,Backup location,Surcharge per month (USD)
+nw-eu-1,Frankfurt,European Union,Dublin,0
+nw-eu-2,Stockholm,European Union,Frankfurt,15
+nw-us-1,Virginia,United States,Oregon,0
+nw-in-1,Mumbai,India,Hyderabad,25
+nw-ap-1,Singapore,Singapore,Tokyo,30
+nw-ap-2,Tokyo,Japan,Osaka,35

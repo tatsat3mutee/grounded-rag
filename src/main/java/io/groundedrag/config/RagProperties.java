@@ -19,6 +19,7 @@ public record RagProperties(
         @DefaultValue Parsing parsing,
         @DefaultValue Chunking chunking,
         @DefaultValue Retrieval retrieval,
+        @DefaultValue Eval eval,
         @DefaultValue Rerank rerank,
         @DefaultValue Confidence confidence,
         @DefaultValue Context context,
@@ -66,6 +67,12 @@ public record RagProperties(
             @DefaultValue("700") int parentTokens,
             @DefaultValue("180") int childTokens,
             @DefaultValue("40") int childOverlapTokens) {
+    }
+
+    /** run: evaluate the golden set and exit. judge: also grade answers with the chat model (three calls each). */
+    public record Eval(
+            @DefaultValue("false") boolean run,
+            @DefaultValue("true") boolean judge) {
     }
 
     /** mode: hybrid, vector or keyword. Non-hybrid modes exist for ablation in the evaluation harness. */

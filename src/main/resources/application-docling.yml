@@ -1,0 +1,8 @@
+# Document understanding with Docling Serve (docker compose --profile docling up): layout, table
+# structure and OCR. Adds the formats only Docling can read: spreadsheets, scans and images.
+rag:
+  parsing:
+    provider: docling
+    url: ${DOCLING_URL:http://localhost:5001}
+  ingestion:
+    allowed-extensions: [pdf, docx, doc, pptx, xlsx, html, htm, md, markdown, txt, csv, png, jpg, jpeg, tif, tiff, webp]

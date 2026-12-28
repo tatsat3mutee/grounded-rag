@@ -17,18 +17,19 @@ to code, a test or a measured number, so you can back it up live.
 
 1. **Ingest** (async, bounded queue):
    - Hash for dedup.
-   - Parse: PDF pages and Markdown sections become citation metadata.
+   - Parse: Docling reads layout, tables and scans (PDFBox and Tika without it). Pages and headings
+     become citation metadata, and each table row becomes a sentence with its column names.
    - Redact PII before anything is stored or sent to a provider.
    - Parent/child chunking: embed small chunks, show the model big ones.
    - Write the new version inactive, then one transaction swaps versions and bumps the corpus version.
 2. **Query:**
    - Rewrite follow-ups into standalone questions, then check the cache (keyed by corpus version).
-   - Hybrid search: pgvector plus Postgres full-text, fused with RRF.
+   - Hybrid search: pgvector plus BM25, both in Postgres, fused with RRF.
    - Rerank, then score confidence.
    - If confidence is weak, reformulate and retry once. If there is no evidence, decline.
    - Expand to parent passages under a token budget, generate with numbered sources, verify, trace.
 3. **Measure:**
-   - 37-question golden set: recall@k, MRR and nDCG per retrieval mode, plus abstention metrics.
+   - 49-question golden set, near-miss questions included: recall@k, MRR and nDCG per retrieval mode, plus abstention metrics.
    - Runs in CI with baselines.
 
 ## Questions you should expect
@@ -42,7 +43,7 @@ a smaller ecosystem. I call the cross-encoder over HTTP and wrote a small evalua
 (ADR 0001)
 
 **Why pgvector instead of Pinecone, Weaviate or Qdrant?**
-I need vectors, full-text search and document metadata in one transaction for the version swap.
+I need vectors, the keyword index and document metadata in one transaction for the version swap.
 At millions of chunks pgvector's HNSW is fine. The known weakness is filtered ANN under-returning
 for small tenants, which I handle with pgvector 0.8's iterative scan. The `KnowledgeStore` port
 means moving to a dedicated engine is one adapter. (ADR 0002)
@@ -50,9 +51,22 @@ means moving to a dedicated engine is one adapter. (ADR 0002)
 **Why hybrid search? Why RRF?**
 Embeddings miss exact identifiers and BM25 misses paraphrases. In my evaluation, vector-only missed
 an error-code question that hybrid found. RRF fuses by rank, so I don't need to normalise cosine
-against ts_rank. That would need per-corpus tuning and is unstable with few candidates. One detail
-that matters: Postgres `plainto_tsquery` ANDs all terms, so I build an OR query and let `ts_rank_cd`
-reward matching more of them. (ADR 0003)
+against BM25. That would need per-corpus tuning and is unstable with few candidates. (ADR 0003)
+
+**Isn't Postgres full-text search good enough for the keyword leg?**
+I assumed so, and wrote in an ADR that it "matters less" because RRF only uses ranks. Then I measured it
+on SciFact, a public benchmark: `ts_rank_cd` had nDCG@10 of 0.44, and BM25 0.85. `ts_rank` doesn't know which
+words are rare. My quality gate had missed it because it ran only on the in-memory store, which already used
+BM25. So I built the inverted index as a plain table: one row per term and chunk, statistics per
+tenant, updated in the version-swap transaction. It is also faster: p95 went from 29 to 13 ms. The gate now
+runs on real Postgres as well. At larger scale I'd move to `pg_textsearch`, which adds top-k pruning and
+still lives in Postgres. (ADR 0013)
+
+**How do you handle PDFs with tables, or scans?**
+Docling, as a separate service: layout, table structure and OCR. I read its JSON rather than its
+Markdown because the JSON keeps page numbers for citations. Each table row becomes one sentence with its column names, because
+half a Markdown table in a chunk means nothing. If Docling is down, the upload fails visibly and the
+old version keeps serving. A silent fallback would index a worse document without telling anyone. (ADR 0014)
 
 **Your own numbers show keyword-only beating hybrid. Doesn't that undercut you?**
 It's what I'd expect from the offline embedding, which is a hashing embedding and therefore
@@ -65,8 +79,14 @@ are never used for confidence. I measured raw cosine as a confidence signal and 
 off-topic question outscored 15 answerable ones. Without a reranker I use evidence coverage, the
 share of query terms (identifiers weighted double) present in the top evidence. With a
 cross-encoder I use its calibrated score. If confidence is NONE, the service declines and never
-calls the LLM. The offline result is 3/3 off-topic questions declined and 3/34 answerable ones
-wrongly declined, all paraphrases. That's my quantified argument for the reranker. (ADR 0005)
+calls the LLM. Offline, 3/3 off-topic questions are declined and 5/38 answerable ones
+wrongly declined, all worded differently from the source. With a cross-encoder that drops to 0/38. (ADR 0005)
+
+**What if the document is right but the answer isn't in it?**
+That's the case confidence can't catch, so I added eight such near-miss questions ("hotel limit in Paris for
+contractors" when only employees are covered). The reranker scores them as high as real questions,
+because the passage is on topic. Only the generator can refuse: the extractive one answered all eight,
+and Llama 3.2 3B with the grounding prompt refused all eight.
 
 **How do you prevent hallucinations?**
 In layers:
@@ -126,6 +146,7 @@ a heuristic carries the previous question's terms into dependent follow-ups.
   one class, and correctness doesn't depend on it because invalidation is by version.
 - Ingestion moves to a queue (SQS or Kafka) when there are multiple instances. The document table
   is already the job record.
+- Keyword search moves to `pg_textsearch` when scoring every match gets slow (ADR 0013).
 - Partition chunks by space, or move to a dedicated vector engine, past about 50M chunks.
 - Streaming uses virtual threads, so held connections are cheap.
 
@@ -204,7 +225,7 @@ The migration taught me two things worth saying:
   (ADR 0011)
 
 **What would you do next?**
-1. Run the evaluation with real models, a reranker and the faithfulness judge, and grow the golden
+1. Run the evaluation with a larger LLM and the faithfulness judge on a GPU, and grow the golden
    set from traces.
 2. Run the judged evaluation nightly in CI, and add answer relevance.
 3. Per-document ACLs as a store pre-filter, and Redis-backed rate limits and cache for multiple replicas.
@@ -214,14 +235,17 @@ The migration taught me two things worth saying:
 ## Numbers to remember
 - **Query path:** 30 candidates from each search → RRF (k = 60) → top 6 → 3,000-token context budget.
 - **Chunk sizes:** parents 700 tokens, children 180, overlap 40.
-- **Evaluation set:** 37 golden questions, 8 documents, 2 spaces.
-- **Offline results:** hybrid recall@6 1.0 and MRR 0.89; 3/3 off-topic declined; 3/34 false
+- **Evaluation set:** 49 golden questions, 9 documents, 2 spaces.
+- **Keyword ranking on SciFact (5,183 documents):** nDCG@10 0.44 with `ts_rank_cd` → 0.85 with BM25, 4.7 ms p50.
+- **Offline results:** hybrid recall@6 1.0 and MRR 0.90; 3/3 off-topic declined; 5/38 false
   abstentions, all paraphrases.
+- **Full local stack (Qwen3 embeddings and reranker, Llama 3.2 3B, 4 CPUs):** MRR 1.0; 94.7% of expected facts;
+  0 false abstentions; 3/3 off-topic and 8/8 near-miss questions refused; about 9 s per answer without a GPU.
 - **Tests:** 100+ executions across unit, contract (in-memory and Postgres), API (including JWT and
   rate limits), architecture rules, socket-level streaming and the evaluation gate. Line coverage
   is about 93%.
-- **Latency (offline models, about 9k chunks, Postgres, JDK 25):** retrieval 12.9 ms p50 and 39 ms
-  p95; vector search 2.5 ms; keyword search 8.5 ms. Down from 36 ms p50 before profiling.
+- **Latency (offline models, about 9k chunks, Postgres, JDK 25):** retrieval 8.6 ms p50 and 16 ms
+  p95; keyword search 4.2 ms; vector search 6.3 ms. It was 36 ms p50 before profiling.
 - **Java 25:** startup 4.2 s → 1.9 s with the AOT cache; −7% live heap with compact object headers.
 
 ## Live demo script (5 minutes)

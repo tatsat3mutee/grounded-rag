@@ -66,7 +66,7 @@ class LatencyBenchmark {
         List<EvalCase> cases = Evaluator.loadGoldenSet(Path.of("eval/golden-set.json"));
 
         List<Result> results = List.of(
-                measure("postgres (pgvector HNSW + GIN)", new Fixtures(jdbcStore, Runnable::run), sources, cases, docs),
+                measure("postgres (pgvector HNSW + BM25)", new Fixtures(jdbcStore, Runnable::run), sources, cases, docs),
                 measure("in-memory (exact scan)", new Fixtures(), sources, cases, docs));
 
         if (Boolean.getBoolean("bench.explain")) {

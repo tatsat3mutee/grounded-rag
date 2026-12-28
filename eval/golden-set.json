@@ -38,5 +38,19 @@
 
   {"id": "u01", "type": "unanswerable", "spaces": ["product"], "question": "Does Northwind offer a student discount on GPUs in Brazil?", "expectedSources": [], "mustContain": []},
   {"id": "u02", "type": "unanswerable", "spaces": ["handbook"], "question": "What is the stock option vesting schedule for engineers?", "expectedSources": [], "mustContain": []},
-  {"id": "u03", "type": "unanswerable", "spaces": ["handbook"], "question": "Which pizza toppings are served at the Austin office party?", "expectedSources": [], "mustContain": []}
+  {"id": "u03", "type": "unanswerable", "spaces": ["handbook"], "question": "Which pizza toppings are served at the Austin office party?", "expectedSources": [], "mustContain": []},
+
+  {"id": "t01", "type": "table", "spaces": ["product"], "question": "Where is the backup location for the Mumbai region?", "expectedSources": ["regions.csv"], "mustContain": ["Hyderabad"]},
+  {"id": "t02", "type": "table", "spaces": ["product"], "question": "What is the monthly surcharge for nw-ap-2?", "expectedSources": ["regions.csv"], "mustContain": ["35"]},
+  {"id": "t03", "type": "table", "spaces": ["product"], "question": "Which region code should I pick to keep data in India?", "expectedSources": ["regions.csv"], "mustContain": ["nw-in-1"]},
+  {"id": "t04", "type": "table", "spaces": ["product"], "question": "How much extra does hosting in Stockholm cost each month?", "expectedSources": ["regions.csv"], "mustContain": ["15"]},
+
+  {"id": "n01", "type": "near-miss", "spaces": ["handbook"], "question": "How many weeks of parental leave do foster parents receive?", "expectedSources": [], "mustContain": []},
+  {"id": "n02", "type": "near-miss", "spaces": ["handbook"], "question": "What is the hotel limit per night in Paris for contractors?", "expectedSources": [], "mustContain": []},
+  {"id": "n03", "type": "near-miss", "spaces": ["handbook"], "question": "Who approves carrying over more than 10 sick days?", "expectedSources": [], "mustContain": []},
+  {"id": "n04", "type": "near-miss", "spaces": ["handbook"], "question": "Which password manager do contractors have to pay for themselves?", "expectedSources": [], "mustContain": []},
+  {"id": "n05", "type": "near-miss", "spaces": ["product"], "question": "How much does the Team plan cost per year in Indian rupees?", "expectedSources": [], "mustContain": []},
+  {"id": "n06", "type": "near-miss", "spaces": ["product"], "question": "What does error NW-4500 mean?", "expectedSources": [], "mustContain": []},
+  {"id": "n07", "type": "near-miss", "spaces": ["product"], "question": "What is the phone number for Enterprise support?", "expectedSources": [], "mustContain": []},
+  {"id": "n08", "type": "near-miss", "spaces": ["product"], "question": "How long are API audit logs kept on the Team plan?", "expectedSources": [], "mustContain": []}
 ]

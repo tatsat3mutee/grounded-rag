@@ -64,7 +64,7 @@ class EvalRunner implements ApplicationRunner {
      */
     private Evaluator.Graders graders() {
         ChatModel model = chatModel.getIfAvailable();
-        if (model == null) {
+        if (model == null || !props.eval().judge()) {
             return Evaluator.Graders.none();
         }
         String utility = props.generation().utilityModel();

@@ -6,16 +6,21 @@
 |---|---|
 | default (none) | In-memory store, offline `hashing-v1` embeddings, extractive answers. No infrastructure or keys needed |
 | `postgres` | Postgres + pgvector store, Flyway migrations, JDBC trace store (`DB_URL`, `DB_USER`, `DB_PASSWORD`) |
-| `openai` | OpenAI-compatible chat and embeddings (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CHAT_MODEL`) |
-| `ollama` | Local chat and embeddings (`OLLAMA_BASE_URL`, `CHAT_MODEL`) |
-| `rerank` | Cross-encoder reranking through text-embeddings-inference (`RERANK_URL`) |
+| `openai` | OpenAI-compatible chat and embeddings (`OPENAI_API_KEY`, `OPENAI_BASE_URL` including `/v1`, `CHAT_MODEL`). Embeddings can use another server: `OPENAI_EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` |
+| `ollama` | Local chat (llama3.2) and embeddings (qwen3-embedding:0.6b, 1024 dimensions) (`OLLAMA_BASE_URL`, `CHAT_MODEL`, `EMBEDDING_MODEL`) |
+| `rerank` | Cross-encoder reranking: Qwen3-Reranker-0.6B on llama.cpp, or any server with the text-embeddings-inference `/rerank` API (`RERANK_URL`, `RERANK_MAX_CANDIDATES`, `RERANK_TIMEOUT`) |
+| `docling` | Docling Serve for PDF, Office files and images: layout, tables, OCR (`DOCLING_URL`). Also accepts xlsx, png, jpg and tiff uploads |
 
-Profiles combine, for example `postgres,openai,rerank`.
+Profiles combine, for example `postgres,ollama,docling,rerank`.
 
-**Groq** serves chat only. Set `OPENAI_BASE_URL=https://api.groq.com/openai` and
+**Groq** serves chat only. Set `OPENAI_BASE_URL=https://api.groq.com/openai/v1` and
 `CHAT_MODEL=llama-3.3-70b-versatile`, and keep embeddings on another provider:
 `rag.embedding.provider=hashing`, or Ollama with
-`spring.ai.model.embedding=ollama rag.embedding.provider=spring-ai rag.embedding.dimensions=768`.
+`spring.ai.model.embedding=ollama rag.embedding.provider=spring-ai rag.embedding.dimensions=1024`.
+
+**Changing the embedding model or its dimensions needs a new database and a re-ingest.** The vector column is
+created with the configured dimension, and vectors from two models cannot be compared. The startup check
+warns about chunks embedded with another model; a wrong dimension is rejected when a document is indexed.
 
 ## Properties (`rag.*`)
 
@@ -26,6 +31,7 @@ Profiles combine, for example `postgres,openai,rerank`.
 | `embedding.dimensions` | `384` | Must match the model; the pgvector column is created with it. A mismatch fails fast |
 | `embedding.batch-size` | `64` | Texts per embedding request during ingest |
 | `embedding.model-name` | | Stored on every document version, used to detect stale vectors after a model change |
+| `embedding.query-prefix` / `document-prefix` | | Text put in front of questions / passages before embedding. Qwen3, nomic, e5 and similar models are trained with one; the `ollama` profile sets it for Qwen3 |
 | `generation.provider` | `extractive` | `extractive` (no LLM) or `llm` |
 | `generation.rewrite-follow-ups` | `true` | Rewrite follow-ups into standalone questions with the LLM |
 | `generation.utility-model` | | A cheaper model (same provider) for rewriting, reformulation and evaluation judging; empty means the main model |
@@ -36,7 +42,10 @@ Profiles combine, for example `postgres,openai,rerank`.
 | `retrieval.top-k` | `6` | Chunks kept after reranking |
 | `retrieval.rrf-k` | `60` | RRF constant |
 | `retrieval.dedup-jaccard` | `0.9` | Near-duplicate threshold |
-| `rerank.provider` / `url` / `timeout` | `none` / / `5s` | `tei` for a cross-encoder; falls back to fused order on failure |
+| `rerank.provider` / `url` / `timeout` | `none` / / `5s` (`15s` in the `rerank` profile) | `tei` for a cross-encoder; falls back to fused order on failure |
+| `rerank.max-candidates` | `20` (`10` in the `rerank` profile) | How many fused hits the cross-encoder reads. The main cost knob on a CPU |
+| `parsing.provider` / `url` / `timeout` | `builtin` / / `10m` | `docling` for Docling Serve; the timeout covers one document including its time in Docling's queue |
+| `parsing.ocr` | `true` | Let Docling read text from scans and images |
 | `confidence.high` / `medium` / `low` | 0.8 / 0.6 / 0.42 | Thresholds on confidence (ADR 5) |
 | `confidence.corrective-retry` | `true` | Reformulate and retry once when confidence is LOW or NONE |
 | `context.max-tokens` | `3000` | Hard budget for the evidence sent to the model |
@@ -53,6 +62,7 @@ Profiles combine, for example `postgres,openai,rerank`.
 | `security.jwt.spaces-claim` | `spaces` | Claim holding the caller's spaces: a list, or a space/comma separated string |
 | `rate-limit.enabled` / `requests-per-minute` / `burst` | true / 30 / 10 | Per-caller token bucket on chat and upload |
 | `eval.run` | `false` | Run the evaluation and exit (docs/EVALUATION.md) |
+| `eval.judge` | `true` | Also grade each answer with the chat model: three more calls per answer |
 
 MCP server (`spring.ai.mcp.server.*`): `name: grounded-rag`, `protocol: streamable`, endpoint `/mcp`.
 Set `spring.ai.mcp.server.enabled=false` to turn it off. Conversation memory keeps the last

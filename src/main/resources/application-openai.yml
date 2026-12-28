@@ -1,6 +1,6 @@
-# Any OpenAI-compatible endpoint. Examples:
+# Any OpenAI-compatible endpoint. The base URL includes /v1, as in the OpenAI SDKs. Examples:
 #   OpenAI:     OPENAI_API_KEY=sk-...
-#   Groq chat:  OPENAI_BASE_URL=https://api.groq.com/openai  CHAT_MODEL=llama-3.3-70b-versatile
+#   Groq chat:  OPENAI_BASE_URL=https://api.groq.com/openai/v1  CHAT_MODEL=llama-3.3-70b-versatile
 #               (Groq has no embeddings endpoint: combine with the ollama profile's embeddings
 #                or set rag.embedding.provider=hashing)
 spring:
@@ -10,21 +10,23 @@ spring:
       embedding: openai
     openai:
       api-key: ${OPENAI_API_KEY}
-      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
       chat:
         options:
           model: ${CHAT_MODEL:gpt-4.1-mini}
           temperature: 0.1
       embedding:
-        base-url: ${OPENAI_EMBEDDING_BASE_URL:https://api.openai.com}
+        base-url: ${OPENAI_EMBEDDING_BASE_URL:https://api.openai.com/v1}
         options:
-          model: text-embedding-3-small
-          dimensions: 1536
+          model: ${EMBEDDING_MODEL:text-embedding-3-small}
+          dimensions: ${EMBEDDING_DIMENSIONS:1536}
 
 rag:
   embedding:
     provider: spring-ai
-    model-name: openai/text-embedding-3-small
-    dimensions: 1536
+    model-name: openai/${EMBEDDING_MODEL:text-embedding-3-small}
+    dimensions: ${EMBEDDING_DIMENSIONS:1536}
+    # Open models behind an OpenAI-compatible server usually need one, see application-ollama.yml.
+    query-prefix: ${EMBEDDING_QUERY_PREFIX:}
   generation:
     provider: llm

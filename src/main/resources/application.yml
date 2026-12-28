@@ -3,7 +3,8 @@
 #   postgres  - Postgres + pgvector store (Flyway-managed schema)
 #   openai    - OpenAI-compatible chat + embeddings (OpenAI, Groq, OpenRouter, vLLM, ...)
 #   ollama    - local Ollama chat + embeddings
-#   rerank    - cross-encoder reranking through text-embeddings-inference
+#   rerank    - cross-encoder reranking (Qwen3-Reranker on llama.cpp, or text-embeddings-inference)
+#   docling   - Docling Serve for PDF, Office and images: layout, tables, OCR
 spring:
   application:
     name: grounded-rag
