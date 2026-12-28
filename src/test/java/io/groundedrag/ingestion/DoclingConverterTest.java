@@ -1,0 +1,129 @@
+package io.groundedrag.ingestion;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/** Against a stub of Docling Serve that replays responses recorded from the real v1.43.0 (src/test/resources/docling). */
+class DoclingConverterTest {
+
+    private HttpServer server;
+    private final AtomicReference<String> upload = new AtomicReference<>();
+    private final AtomicInteger polls = new AtomicInteger();
+
+    private DoclingConverter converter(String result, int pollsUntilDone, Duration timeout) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/convert/file/async", ex -> {
+            upload.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
+            reply(ex, "{\"task_id\":\"t1\",\"task_status\":\"pending\"}");
+        });
+        server.createContext("/v1/status/poll/t1", ex -> reply(ex, "{\"task_id\":\"t1\",\"task_status\":\""
+                + (polls.incrementAndGet() >= pollsUntilDone ? "success" : "started") + "\"}"));
+        server.createContext("/v1/result/t1", ex -> reply(ex, result));
+        server.start();
+        return new DoclingConverter("http://127.0.0.1:" + server.getAddress().getPort(), timeout, true);
+    }
+
+    private static void reply(HttpExchange ex, String json) throws IOException {
+        byte[] out = json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(200, out.length);
+        ex.getResponseBody().write(out);
+        ex.close();
+    }
+
+    private static String recorded(String name) throws IOException {
+        try (var in = DoclingConverterTest.class.getResourceAsStream("/docling/" + name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @AfterEach
+    void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void readsHeadingsPagesAndTableRows() throws Exception {
+        var sections = converter(recorded("travel.json"), 2, Duration.ofSeconds(10)).convert("travel.pdf", new byte[] {1});
+
+        ParsedSection limits = sections.stream().filter(s -> "2. Expense limits".equals(s.section())).findFirst().orElseThrow();
+        assertThat(limits.page()).isEqualTo(2);
+        assertThat(limits.text()).startsWith("The nightly limits below apply to every employee.")
+                .contains("Region: Tokyo; Tier: Gold; Hotel limit (USD): 350; Meal limit (USD): 95.")
+                .endsWith("Claims above the limit need director approval.");
+        assertThat(sections.get(0).page()).isEqualTo(1);
+        assertThat(upload.get()).contains("filename=\"travel.pdf\"").contains("name=\"do_ocr\"").contains("json");
+        assertThat(polls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void nestedHeadingsBecomeAPathAndListsAreRead() throws Exception {
+        var sections = converter(recorded("onboarding.json"), 1, Duration.ofSeconds(10)).convert("o.docx", new byte[] {1});
+        assertThat(sections).extracting(ParsedSection::section)
+                .containsExactly("Onboarding", "Onboarding > First week", "Leaving");
+        assertThat(sections.get(1).text()).contains("Enable two-factor authentication.")
+                .contains("Role: Engineer; Mentor: Priya; Access level: L3.");
+    }
+
+    @Test
+    void stackedHeadersCombineAndFurnitureIsSkipped() throws Exception {
+        String doc = """
+                {"status":"success","document":{"json_content":{
+                 "body":{"children":[{"$ref":"#/texts/0"},{"$ref":"#/tables/0"}]},
+                 "texts":[{"label":"page_header","content_layer":"furniture","text":"CONFIDENTIAL"},
+                          {"label":"caption","content_layer":"body","text":"Table 1. Revenue"}],
+                 "tables":[{"label":"table","content_layer":"body","prov":[{"page_no":7}],
+                  "captions":[{"$ref":"#/texts/1"}],"children":[{"$ref":"#/texts/1"}],
+                  "data":{"grid":[
+                   [{"text":"Year","column_header":true},{"text":"Revenue","column_header":true},{"text":"Revenue","column_header":true}],
+                   [{"text":"Year","column_header":true},{"text":"EU","column_header":true},{"text":"US","column_header":true}],
+                   [{"text":"2025"},{"text":"10"},{"text":"20"}]]}}]}}}""";
+        var sections = converter(doc, 1, Duration.ofSeconds(10)).convert("r.pdf", new byte[] {1});
+        assertThat(sections).singleElement().isEqualTo(new ParsedSection(
+                "Table 1. Revenue\n\nYear: 2025; Revenue EU: 10; Revenue US: 20.", 7, null));
+    }
+
+    @Test
+    void aFailedConversionIsAnErrorEvenThoughTheTaskSucceeded() throws Exception {
+        var c = converter("{\"status\":\"failure\",\"document\":{\"json_content\":null},"
+                + "\"errors\":[{\"error_message\":\"damaged file\"}]}", 1, Duration.ofSeconds(10));
+        assertThatThrownBy(() -> c.convert("bad.pdf", new byte[] {1}))
+                .isInstanceOf(UnsupportedDocumentException.class).hasMessageContaining("damaged file");
+    }
+
+    @Test
+    void givesUpAfterTheTimeout() throws Exception {
+        var c = converter("{}", Integer.MAX_VALUE, Duration.ofMillis(300));
+        assertThatThrownBy(() -> c.convert("slow.pdf", new byte[] {1})).hasMessageContaining("did not finish");
+    }
+
+    @Test
+    void anUnreachableServerIsReportedAsSuch() {
+        var c = new DoclingConverter("http://127.0.0.1:1", Duration.ofSeconds(2), true);
+        assertThatThrownBy(() -> c.convert("a.pdf", new byte[] {1})).hasMessageContaining("Docling is unavailable");
+    }
+
+    @Test
+    void theParserSendsOnlySupportedFormatsToDocling() throws Exception {
+        var parser = new DocumentParser(Set.of("pdf", "md"), converter(recorded("scanned.json"), 1, Duration.ofSeconds(10)));
+        assertThat(parser.parse("a.md", "# T\nBody.".getBytes())).extracting(ParsedSection::text).isEqualTo(List.of("Body."));
+        assertThat(upload.get()).isNull();
+        assertThat(parser.parse("scanned.pdf", new byte[] {1}).get(0).text()).contains("27 months");
+    }
+}

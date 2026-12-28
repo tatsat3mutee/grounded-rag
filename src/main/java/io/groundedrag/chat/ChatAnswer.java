@@ -1,5 +1,6 @@
 package io.groundedrag.chat;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,8 +28,9 @@ public record ChatAnswer(
     public record Confidence(ConfidenceLevel level, double score) {
     }
 
+    /** evidence: the full passage the model was given, for in-process checks; clients get the excerpt. */
     public record Source(int number, UUID chunkId, String space, String sourceName, Integer page, String section,
-            double score, String excerpt, boolean cited) {
+            double score, String excerpt, boolean cited, @JsonIgnore String evidence) {
     }
 
     ChatAnswer forReplay(UUID newId, String newConversationId, Map<String, Long> timings) {

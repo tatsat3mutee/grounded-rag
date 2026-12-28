@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 
 class DocumentParserTest {
 
-    private final DocumentParser parser = new DocumentParser(Set.of("md", "pdf", "html", "txt"));
+    private final DocumentParser parser = new DocumentParser(Set.of("md", "pdf", "html", "txt", "csv"));
 
     @Test
     void markdownIsSplitByHeadingWithTheHeadingAsSection() {
@@ -54,6 +54,35 @@ class DocumentParserTest {
         assertThatThrownBy(() -> parser.parse("x.exe", new byte[] {1})).isInstanceOf(UnsupportedDocumentException.class);
         assertThatThrownBy(() -> parser.parse("empty.txt", "  \n ".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(UnsupportedDocumentException.class);
+    }
+
+    @Test
+    void markdownTableRowsCarryTheirColumnNames() {
+        List<ParsedSection> s = parser.parse("a.md", """
+                # Limits
+                Per night.
+                | City | Limit (USD) | Note |
+                |------|:-----------:|------|
+                | Tokyo | 350 | a \\| b |
+                | Berlin | 240 | |
+                After the table.
+                """.getBytes(StandardCharsets.UTF_8));
+        assertThat(s.get(0).text()).contains("City: Tokyo; Limit (USD): 350; Note: a | b.")
+                .contains("City: Berlin; Limit (USD): 240.").contains("Per night.").contains("After the table.")
+                .doesNotContain("---");
+    }
+
+    @Test
+    void aPipeInProseIsNotATable() {
+        String text = "Use a | b to pipe.\n---\nNext.";
+        assertThat(DocumentParser.expandMarkdownTables(text).strip()).isEqualTo(text);
+    }
+
+    @Test
+    void csvRowsCarryTheirColumnNames() {
+        List<ParsedSection> s = parser.parse("a.csv", "sku;name;price\r\nA1;\"Desk; oak\";1,250\r\nB2;\"The \"\"big\"\" one\";99"
+                .getBytes(StandardCharsets.UTF_8));
+        assertThat(s.get(0).text()).isEqualTo("sku: A1; name: Desk; oak; price: 1,250.\n\nsku: B2; name: The \"big\" one; price: 99.");
     }
 
     private static byte[] pdf(String... pages) throws Exception {

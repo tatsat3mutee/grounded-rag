@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.RetrievedChunk;
 import io.groundedrag.domain.TextAnalyzer;
 
@@ -29,7 +30,8 @@ public class NoopReranker implements Reranker {
 
     @Override
     public double confidence(String query, List<RetrievedChunk> ranked) {
-        return evidenceCoverage(query, ranked.stream().limit(EVIDENCE_CHUNKS).map(RetrievedChunk::text).toList());
+        return evidenceCoverage(query, ranked.stream().limit(EVIDENCE_CHUNKS)
+                .map(c -> ContextualHeader.searchText(c.sourceName(), c.section(), c.text())).toList());
     }
 
     static double evidenceCoverage(String query, List<String> evidence) {

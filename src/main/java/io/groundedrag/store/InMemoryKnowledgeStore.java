@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import io.groundedrag.domain.Chunk;
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.DocumentRecord;
 import io.groundedrag.domain.DocumentStatus;
 import io.groundedrag.domain.ParentChunk;
@@ -81,7 +82,8 @@ public class InMemoryKnowledgeStore implements KnowledgeStore {
             parentChunks.forEach(p -> parents.put(p.id(), p));
             for (Chunk c : childChunks) {
                 chunks.put(c.id(), c);
-                chunkTerms.put(c.id(), TextAnalyzer.terms(c.text()));
+                chunkTerms.put(c.id(), TextAnalyzer.searchTerms(
+                        ContextualHeader.searchText(c.sourceName(), c.section(), c.text())));
             }
         }
     }

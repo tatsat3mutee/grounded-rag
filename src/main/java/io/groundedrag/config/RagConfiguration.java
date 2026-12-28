@@ -17,6 +17,8 @@ import io.groundedrag.generation.HeuristicQueryRewriter;
 import io.groundedrag.generation.LlmAnswerGenerator;
 import io.groundedrag.generation.LlmQueryRewriter;
 import io.groundedrag.generation.QueryRewriter;
+import io.groundedrag.ingestion.DoclingConverter;
+import io.groundedrag.ingestion.DocumentConverter;
 import io.groundedrag.ingestion.DocumentParser;
 import io.groundedrag.ingestion.IngestionService;
 import io.groundedrag.ingestion.ParentChildChunker;
@@ -128,14 +130,15 @@ public class RagConfiguration {
                     + "set spring.ai.model.embedding (openai|ollama)");
         });
         String name = cfg.modelName().isBlank() ? model.getClass().getSimpleName() : cfg.modelName();
-        return new Embedder(model, name, cfg.dimensions(), cfg.batchSize());
+        return new Embedder(model, name, cfg.dimensions(), cfg.batchSize(), cfg.queryPrefix(), cfg.documentPrefix());
     }
 
     @Bean
     Reranker reranker(RagProperties props) {
         return switch (props.rerank().provider()) {
             case "none" -> new NoopReranker();
-            case "tei" -> new TeiReranker(props.rerank().url(), props.rerank().timeout());
+            case "tei" -> new TeiReranker(props.rerank().url(), props.rerank().timeout(),
+                    props.rerank().maxCandidates());
             default -> throw new IllegalStateException("Unknown rag.rerank.provider " + props.rerank().provider());
         };
     }
@@ -230,10 +233,18 @@ public class RagConfiguration {
             Embedder embedder, ThreadPoolTaskExecutor ingestionExecutor, MeterRegistry meters) {
         RagProperties.Chunking c = props.chunking();
         return new IngestionService(store,
-                new DocumentParser(props.ingestion().allowedExtensions()),
+                new DocumentParser(props.ingestion().allowedExtensions(), documentConverter(props.parsing())),
                 new PiiRedactor(props.ingestion().redactPii()),
                 new ParentChildChunker(tokens, c.parentTokens(), c.childTokens(), c.childOverlapTokens()),
                 embedder, (Executor) ingestionExecutor, meters);
+    }
+
+    private static DocumentConverter documentConverter(RagProperties.Parsing cfg) {
+        return switch (cfg.provider()) {
+            case "builtin" -> null;
+            case "docling" -> new DoclingConverter(cfg.url(), cfg.timeout(), cfg.ocr());
+            default -> throw new IllegalStateException("Unknown rag.parsing.provider " + cfg.provider());
+        };
     }
 
     // ---------- query ----------

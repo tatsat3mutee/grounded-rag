@@ -14,14 +14,14 @@ import io.groundedrag.domain.TextAnalyzer;
  */
 final class Bm25 {
 
-    private static final double K1 = 1.2;
-    private static final double B = 0.75;
+    static final double K1 = 1.2;
+    static final double B = 0.75;
 
     private Bm25() {
     }
 
     static double[] score(String query, List<List<String>> docs) {
-        Set<String> qTerms = new HashSet<>(TextAnalyzer.terms(query));
+        Set<String> qTerms = new HashSet<>(TextAnalyzer.searchTerms(query));
         double[] scores = new double[docs.size()];
         if (qTerms.isEmpty() || docs.isEmpty()) {
             return scores;

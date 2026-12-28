@@ -49,7 +49,7 @@ public class FaithfulnessJudge {
     public Verdict judge(ChatAnswer answer) {
         StringBuilder sources = new StringBuilder();
         for (ChatAnswer.Source s : answer.sources()) {
-            sources.append('[').append(s.number()).append("] ").append(s.excerpt()).append('\n');
+            sources.append('[').append(s.number()).append("] ").append(s.evidence()).append('\n');
         }
         return chat.prompt()
                 .system(SYSTEM)

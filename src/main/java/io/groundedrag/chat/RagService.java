@@ -232,7 +232,7 @@ public class RagService {
             var c = s.chunk();
             out.add(new ChatAnswer.Source(s.number(), c.id(), c.space().value(), c.sourceName(), c.page(),
                     c.section(), round(c.rerankScore()), excerpt(c.text()),
-                    v != null && v.citedSources().contains(s.number())));
+                    v != null && v.citedSources().contains(s.number()), s.text()));
         }
         return out;
     }

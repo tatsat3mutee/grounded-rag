@@ -189,7 +189,7 @@ public class Evaluator {
                     }
                     if (graders.contextConsistency() != null || graders.factCheck() != null) {
                         var request = new org.springframework.ai.evaluation.EvaluationRequest(c.question(),
-                                a.sources().stream().map(s -> new org.springframework.ai.document.Document(s.excerpt())).toList(),
+                                a.sources().stream().map(s -> new org.springframework.ai.document.Document(s.evidence())).toList(),
                                 a.answer());
                         if (graders.contextConsistency() != null) {
                             consistencyRuns++;

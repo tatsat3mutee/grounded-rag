@@ -19,14 +19,14 @@ import io.groundedrag.domain.DocumentStatus;
 import io.groundedrag.domain.ParentChunk;
 import io.groundedrag.domain.RetrievedChunk;
 import io.groundedrag.domain.SpaceId;
-import io.groundedrag.domain.TextAnalyzer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Postgres adapter: pgvector HNSW for dense search, a generated tsvector + GIN index for keyword
- * search, and ordinary transactions for the versioned swap.
+ * Postgres adapter: pgvector HNSW for dense search, BM25 over an inverted index table for keyword
+ * search, and ordinary transactions for the versioned swap. No extension besides pgvector, so it
+ * runs on managed Postgres too.
  *
  * <p>Space filters use {@code = ANY(...)}: a list of spaces must mean "any of", never "all of".
  */
@@ -142,17 +142,21 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
                     SELECT id FROM documents
                     WHERE space_id = ? AND source_name = ? AND status = 'ACTIVE' AND id <> ? FOR UPDATE""",
                     UUID.class, doc.space().value(), doc.sourceName(), documentId);
+            // First, so that concurrent activations and deletions in one space update its statistics in turn.
+            bumpCorpusVersion(doc.space());
             for (UUID old : previous) {
+                adjustStatistics(doc.space(), old, -1);
                 jdbc.update("DELETE FROM chunks WHERE document_id = ?", old);
                 jdbc.update("DELETE FROM parent_chunks WHERE document_id = ?", old);
                 jdbc.update("UPDATE documents SET status = 'SUPERSEDED', updated_at = now() WHERE id = ?", old);
             }
             jdbc.update("UPDATE chunks SET active = TRUE WHERE document_id = ?", documentId);
+            jdbc.query("SELECT index_chunk_terms(?)", rs -> { }, documentId);
+            adjustStatistics(doc.space(), documentId, 1);
             jdbc.update("""
                     UPDATE documents SET status = 'ACTIVE', embedding_model = ?, chunk_count = ?, error = NULL,
                                          updated_at = now()
                     WHERE id = ?""", embeddingModel, chunkCount, documentId);
-            bumpCorpusVersion(doc.space());
         });
     }
 
@@ -173,8 +177,10 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
             if (source.isEmpty()) {
                 return false;
             }
-            jdbc.update("DELETE FROM documents WHERE space_id = ? AND source_name = ?", space.value(), source.get(0));
             bumpCorpusVersion(space);
+            jdbc.queryForList("SELECT id FROM documents WHERE space_id = ? AND source_name = ? AND status = 'ACTIVE'",
+                    UUID.class, space.value(), source.get(0)).forEach(active -> adjustStatistics(space, active, -1));
+            jdbc.update("DELETE FROM documents WHERE space_id = ? AND source_name = ?", space.value(), source.get(0));
             return true;
         });
         return Boolean.TRUE.equals(deleted);
@@ -184,6 +190,17 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
         jdbc.update("""
                 INSERT INTO corpus_versions (space_id, version) VALUES (?, 1)
                 ON CONFLICT (space_id) DO UPDATE SET version = corpus_versions.version + 1""", space.value());
+    }
+
+    /** Adds (sign 1) or removes (sign -1) an active document's chunks from its space's BM25 statistics. */
+    private void adjustStatistics(SpaceId space, UUID documentId, int sign) {
+        jdbc.update("""
+                UPDATE corpus_versions v
+                SET chunk_count = v.chunk_count + ? * d.chunks, term_count = v.term_count + ? * d.terms
+                FROM (SELECT count(*) AS chunks,
+                             coalesce(sum((SELECT sum(t.tf) FROM chunk_terms t WHERE t.chunk_id = c.id)), 0) AS terms
+                      FROM chunks c WHERE c.document_id = ?) d
+                WHERE v.space_id = ?""", sign, sign, documentId, space.value());
     }
 
     @Override
@@ -203,33 +220,27 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
 
     @Override
     public List<RetrievedChunk> keywordSearch(Set<SpaceId> spaces, String query, float[] queryEmbedding, int k) {
-        String tsQuery = toOrTsQuery(query);
-        if (tsQuery.isEmpty()) {
-            return List.of();
-        }
-        // Rank first, then compute cosine only for the k survivors: an OR query can match thousands
-        // of rows, and a 384-1536-dim distance per matched row dominated latency (38 ms -> see
-        // docs/PERFORMANCE.md).
-        return jdbc.query("SELECT " + HIT_COLUMNS + ", 1 - (c.embedding <=> ?::vector) AS cosine, top.kw "
-                        + "FROM (SELECT c.id, ts_rank_cd(c.tsv, q.query) AS kw "
-                        + "      FROM chunks c, to_tsquery('english', ?) AS q(query) "
-                        + "      WHERE c.active AND c.space_id = ANY(string_to_array(?, ',')) AND c.tsv @@ q.query "
-                        + "      ORDER BY kw DESC LIMIT ?) top "
-                        + "JOIN chunks c ON c.id = top.id ORDER BY top.kw DESC",
-                JdbcKnowledgeStore::hit, toVectorLiteral(queryEmbedding), tsQuery, joinSpaces(spaces), k);
-    }
-
-    /**
-     * websearch_to_tsquery/plainto_tsquery AND every term, so a natural-language question rarely
-     * matches anything. We OR the content terms and let ts_rank_cd reward chunks matching more of them.
-     * Terms are reduced to [a-z0-9] so user text can never inject tsquery operators.
-     */
-    static String toOrTsQuery(String query) {
-        return TextAnalyzer.terms(query).stream()
-                .map(t -> t.replaceAll("[^\\p{L}\\p{N}]", ""))
-                .filter(t -> !t.isEmpty())
-                .distinct()
-                .collect(Collectors.joining(" | "));
+        // BM25 over chunk_terms. df comes from the same scan as the postings, and N and the average
+        // length from corpus_versions, so all statistics cover exactly the searched spaces. Cosine is
+        // computed only for the k survivors: a distance per matched row would dominate the latency.
+        return jdbc.query("SELECT " + HIT_COLUMNS + ", 1 - (c.embedding <=> ?::vector) AS cosine, top.kw FROM (" + """
+                        WITH stats AS (
+                            SELECT sum(chunk_count)::float8 AS n, sum(term_count)::float8 / sum(chunk_count) AS avg_len
+                            FROM corpus_versions
+                            WHERE space_id = ANY(string_to_array(?, ',')) AND chunk_count > 0),
+                        postings AS (
+                            SELECT chunk_id, tf, chunk_terms, count(*) OVER (PARTITION BY term) AS df
+                            FROM chunk_terms
+                            WHERE space_id = ANY(string_to_array(?, ','))
+                              AND term = ANY(tsvector_to_array(search_vector(?))))
+                        SELECT p.chunk_id, sum(ln(1 + (s.n - p.df + 0.5) / (p.df + 0.5)) * p.tf * (%1$s + 1)
+                                               / (p.tf + %1$s * (1 - %2$s + %2$s * p.chunk_terms / s.avg_len))) AS kw
+                        FROM postings p CROSS JOIN stats s
+                        GROUP BY p.chunk_id
+                        ORDER BY kw DESC, p.chunk_id
+                        LIMIT ?""".formatted(Bm25.K1, Bm25.B)
+                        + ") top JOIN chunks c ON c.id = top.chunk_id ORDER BY top.kw DESC, c.id",
+                JdbcKnowledgeStore::hit, toVectorLiteral(queryEmbedding), joinSpaces(spaces), joinSpaces(spaces), query, k);
     }
 
     private static RetrievedChunk hit(ResultSet rs, int i) throws SQLException {

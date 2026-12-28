@@ -8,8 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The single tokenizer shared by BM25, the hashing embedder, the Postgres tsquery builder and the
- * grounding verifier. One definition of "a term" keeps those components consistent.
+ * The single tokenizer shared by the in-memory BM25, the hashing embedder, evidence coverage and the
+ * extractive generator. (Postgres has its own in V3, search_vector, because it stems in the database.)
  */
 public final class TextAnalyzer {
 
@@ -43,6 +43,11 @@ public final class TextAnalyzer {
             out.add(stem(t));
         }
         return out;
+    }
+
+    /** Terms for the keyword index: hyphenated words are split, so "4291" and "NW 4291" find "NW-4291". */
+    public static List<String> searchTerms(String text) {
+        return terms(text == null ? null : text.replace('-', ' ').replace('/', ' '));
     }
 
     /** Deliberately tiny stemmer: enough to match "refunds" with "refund" without a dependency. */
