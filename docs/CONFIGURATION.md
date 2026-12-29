@@ -6,7 +6,7 @@
 |---|---|
 | default (none) | In-memory store, offline `hashing-v1` embeddings, extractive answers. No infrastructure or keys needed |
 | `postgres` | Postgres + pgvector store, Flyway migrations, JDBC trace store (`DB_URL`, `DB_USER`, `DB_PASSWORD`) |
-| `openai` | OpenAI-compatible chat and embeddings (`OPENAI_API_KEY`, `OPENAI_BASE_URL` including `/v1`, `CHAT_MODEL`). Embeddings can use another server: `OPENAI_EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` |
+| `openai` | OpenAI-compatible chat and embeddings (`OPENAI_API_KEY`, `OPENAI_BASE_URL` including `/v1`, `CHAT_MODEL`). Embeddings can use another server: `OPENAI_EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX`, `EMBEDDING_DOCUMENT_PREFIX` |
 | `ollama` | Local chat (llama3.2) and embeddings (qwen3-embedding:0.6b, 1024 dimensions) (`OLLAMA_BASE_URL`, `CHAT_MODEL`, `EMBEDDING_MODEL`) |
 | `rerank` | Cross-encoder reranking: Qwen3-Reranker-0.6B on llama.cpp, or any server with the text-embeddings-inference `/rerank` API (`RERANK_URL`, `RERANK_MAX_CANDIDATES`, `RERANK_TIMEOUT`) |
 | `docling` | Docling Serve for PDF, Office files and images: layout, tables, OCR (`DOCLING_URL`). Also accepts xlsx, png, jpg and tiff uploads |
@@ -26,9 +26,9 @@ warns about chunks embedded with another model; a wrong dimension is rejected wh
 
 1. **Stop every running instance first.** This is not a rolling upgrade: migration V3 removes the column old instances
    search, and a document that an old instance activates afterwards would be missing from the new index.
-2. Start the new version. Flyway redacts stored headings (2.1), then builds the BM25 index for all stored documents (3);
+2. Start the new version. Flyway redacts stored headings and the file names on chunks (2.1), then builds the BM25 index for all stored documents (3);
    5,183 short documents took 7 seconds.
-3. If old headings may contain personal data, upload those documents again: their vectors were made from the original heading.
+3. If old headings or file names may contain personal data, upload those documents again: their vectors were made from the original text.
 4. If you set `OPENAI_BASE_URL`, it must now include `/v1`.
 
 ## Properties (`rag.*`)

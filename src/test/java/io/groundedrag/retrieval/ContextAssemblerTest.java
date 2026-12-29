@@ -47,4 +47,21 @@ class ContextAssemblerTest {
         assertThat(NoopReranker.evidenceCoverage("4291", java.util.List.of("NW-4291 means wait."))).isEqualTo(1);
         assertThat(NoopReranker.evidenceCoverage("NW-4291", java.util.List.of("NW-4500 means wait."))).isZero();
     }
+
+    @Test
+    void anIdentifierIsCoveredByItsPartsOnlyWhenTheyStandTogether() {
+        assertThat(NoopReranker.evidenceCoverage("NW-4291", java.util.List.of("Error NW 4291 means wait."))).isEqualTo(1);
+        assertThat(NoopReranker.evidenceCoverage("NW-4291", java.util.List.of("NW 4500, see page 4291"))).isZero();
+    }
+
+    @Test
+    void aTopicThatIsOnlyInTheFileNameIsAnswered() {
+        Fixtures f = new Fixtures();
+        f.ingest("p", "parental-leave.md", "It is 26 weeks.");
+        String q = "How long is parental leave?";
+        var r = f.retriever.retrieve(q, f.embedder.embed(q), Fixtures.spaces("p"));
+        var sources = new ContextAssembler(f.store, Fixtures.TOKENS, 3000, true).assemble(r.chunks());
+        assertThat(new io.groundedrag.generation.ExtractiveAnswerGenerator().generate(q, java.util.List.of(), sources))
+                .isEqualTo("It is 26 weeks [1].");
+    }
 }

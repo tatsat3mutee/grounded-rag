@@ -56,4 +56,20 @@ class ParentChildChunkerTest {
         var pieces = chunker.chunk(List.of(new ParsedSection(longSentence, null, null)));
         pieces.forEach(p -> p.children().forEach(c -> assertThat(Fixtures.TOKENS.estimate(c)).isLessThanOrEqualTo(40)));
     }
+
+    @Test
+    void aTableRowIsNeverCutInsideACell() {
+        var chunker = new ParentChildChunker(io.groundedrag.Fixtures.TOKENS, 100, 30, 5);
+        String rows = TableText.rows(java.util.List.of("City", "Hotel limit"),
+                java.util.List.of(java.util.List.of("St. Louis", "240"), java.util.List.of("Ft. Worth", "180")));
+        assertThat(chunker.sentences(rows)).containsExactly("City: St.\u00A0Louis; Hotel limit: 240.", "City: Ft.\u00A0Worth; Hotel limit: 180.");
+    }
+
+    @Test
+    void aRowLongerThanAChildRepeatsItsFirstCell() {
+        var chunker = new ParentChildChunker(io.groundedrag.Fixtures.TOKENS, 100, 20, 5);
+        var parts = chunker.sentences("City: Tokyo; Hotel limit: 350 USD; Meal limit: 95 USD; Taxi limit: 40 USD; Laundry limit: 15 USD.");
+        assertThat(parts).hasSizeGreaterThan(1).allMatch(p -> p.startsWith("City: Tokyo; "));
+        assertThat(String.join(" ", parts)).contains("Hotel limit: 350 USD", "Laundry limit: 15 USD");
+    }
 }

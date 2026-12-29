@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.TextAnalyzer;
 import io.groundedrag.retrieval.ContextSource;
 import reactor.core.publisher.Flux;
@@ -44,6 +45,13 @@ public class ExtractiveAnswerGenerator implements AnswerGenerator {
             }
         }
         if (candidates.isEmpty()) {
+            // The topic may be only in the file name: "It is 26 weeks." in parental-leave.md.
+            for (ContextSource s : sources) {
+                String header = ContextualHeader.searchText(s.chunk().sourceName(), s.chunk().section(), "");
+                if (TextAnalyzer.searchTerms(header).stream().anyMatch(q::contains)) {
+                    return withCitation(s.text().split("(?<=[.!?])\\s+")[0].strip().replaceAll("\\s+", " "), s.number());
+                }
+            }
             return "I don't know based on the provided documents.";
         }
         double best = candidates.stream().mapToDouble(Candidate::score).max().orElse(0);

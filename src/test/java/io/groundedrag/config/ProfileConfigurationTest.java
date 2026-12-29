@@ -44,6 +44,8 @@ class ProfileConfigurationTest {
         RagProperties.Embedding e = load("spring.profiles.active=openai", "OPENAI_API_KEY=x").embedding();
         assertThat(e.queryPrefix()).isEmpty();
         assertThat(e.dimensions()).isEqualTo(1536);
+        assertThat(load("spring.profiles.active=openai", "OPENAI_API_KEY=x", "EMBEDDING_DOCUMENT_PREFIX=passage: ")
+                .embedding().documentPrefix()).startsWith("passage:");
     }
 
     @Test

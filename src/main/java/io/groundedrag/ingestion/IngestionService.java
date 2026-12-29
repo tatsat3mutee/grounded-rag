@@ -77,6 +77,8 @@ public class IngestionService {
         Timer.Sample sample = Timer.start(meters);
         store.updateStatus(doc.id(), DocumentStatus.INDEXING, null);
         try {
+            // Chunks carry the name into the index, the models and citations; the document keeps the original.
+            String name = redactor.redact(doc.sourceName());
             List<ParsedSection> sections = parser.parse(doc.sourceName(), bytes).stream()
                     .map(s -> new ParsedSection(redactor.redact(s.text()), s.page(), redactor.redact(s.section())))
                     .toList();
@@ -93,7 +95,7 @@ public class IngestionService {
                 parents.add(parent);
                 for (String child : piece.children()) {
                     childTexts.add(child);
-                    embedTexts.add(ContextualHeader.prepend(doc.sourceName(), piece.section(), child));
+                    embedTexts.add(ContextualHeader.prepend(name, piece.section(), child));
                     childParent.add(parent.id());
                     childPiece.add(piece);
                 }
@@ -104,7 +106,7 @@ public class IngestionService {
             for (int i = 0; i < childTexts.size(); i++) {
                 ParentChildChunker.Piece piece = childPiece.get(i);
                 chunks.add(new Chunk(UUID.randomUUID(), doc.id(), childParent.get(i), doc.space(), i,
-                        childTexts.get(i), doc.sourceName(), piece.page(), piece.section(), vectors.get(i)));
+                        childTexts.get(i), name, piece.page(), piece.section(), vectors.get(i)));
             }
             store.saveChunks(doc.id(), parents, chunks);
             store.activate(doc.id(), embedder.modelName(), chunks.size());

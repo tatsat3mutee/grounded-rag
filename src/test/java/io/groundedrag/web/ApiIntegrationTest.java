@@ -142,4 +142,11 @@ class ApiIntegrationTest {
         mvc.perform(post("/api/v1/chat").header("X-API-Key", USER).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"question\":\"x\",\"spaces\":[\"bad,space\"]}")).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void theUploadFormOffersOnlyWhatTheServerAccepts() throws Exception {
+        mvc.perform(get("/api/v1/me").header("X-API-Key", USER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.uploadExtensions", org.hamcrest.Matchers.hasItem("md")))
+                .andExpect(jsonPath("$.uploadExtensions", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("xlsx"))));
+    }
 }

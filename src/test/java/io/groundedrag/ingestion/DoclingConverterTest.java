@@ -167,4 +167,54 @@ class DoclingConverterTest {
         assertThatThrownBy(() -> c.convert("slow.pdf", new byte[] {1})).hasMessageContaining("did not finish");
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
     }
+
+    @Test
+    void aResponseThatKeepsTricklingCannotOutliveTheTimeout() throws Exception {
+        var c = converter("{}", 1, Duration.ofSeconds(1));
+        server.removeContext("/v1/result/t1");
+        server.createContext("/v1/result/t1", ex -> {
+            ex.sendResponseHeaders(200, 0);
+            try {
+                for (int i = 0; i < 30; i++) {
+                    ex.getResponseBody().write(' ');
+                    ex.getResponseBody().flush();
+                    Thread.sleep(200);
+                }
+                ex.getResponseBody().write("{}".getBytes());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            ex.close();
+        });
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> c.convert("slow.pdf", new byte[] {1})).hasMessageContaining("did not finish");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
+    }
+
+    @Test
+    void headingsWithNothingUnderThemAreKept() throws Exception {
+        String doc = """
+                {"status":"success","document":{"json_content":{
+                 "body":{"children":[{"$ref":"#/texts/0"},{"$ref":"#/texts/1"},{"$ref":"#/texts/2"},{"$ref":"#/texts/3"},{"$ref":"#/texts/4"}]},
+                 "texts":[{"label":"title","text":"Safety poster","prov":[{"page_no":1}]},
+                          {"label":"section_header","level":1,"text":"Wear a helmet","prov":[{"page_no":1}]},
+                          {"label":"section_header","level":1,"text":"Exit","prov":[{"page_no":2}]},
+                          {"label":"text","text":"Use the north door.","prov":[{"page_no":2}]},
+                          {"label":"section_header","level":1,"text":"Call 112","prov":[{"page_no":3}]}]}}}""";
+        assertThat(converter(doc, 1, Duration.ofSeconds(10)).convert("p.png", new byte[] {1})).containsExactly(
+                new ParsedSection("Wear a helmet", 1, "Safety poster"),
+                new ParsedSection("Use the north door.", 2, "Safety poster > Exit"),
+                new ParsedSection("Call 112", 3, "Safety poster"));
+    }
+
+    @Test
+    void aPartlyMarkedHeaderRowStillNamesItsMarkedColumns() throws Exception {
+        String doc = """
+                {"status":"success","document":{"json_content":{"body":{"children":[{"$ref":"#/tables/0"}]},
+                 "tables":[{"label":"table","data":{"grid":[
+                   [{"text":"Region"},{"text":"Hotel limit","column_header":true}],
+                   [{"text":"Tokyo"},{"text":"350"}]]}}]}}}""";
+        assertThat(converter(doc, 1, Duration.ofSeconds(10)).convert("t.pdf", new byte[] {1})).singleElement()
+                .satisfies(s -> assertThat(s.text()).isEqualTo("Region.\n\nTokyo; Hotel limit: 350."));
+    }
 }

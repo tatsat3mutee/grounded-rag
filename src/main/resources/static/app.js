@@ -48,6 +48,7 @@ async function connect(e) {
   try {
     const me = await api('/api/v1/me');
     store('apiKey', key);
+    $('upload-file').accept = me.uploadExtensions.map((e) => '.' + e).join(',');
     state.spaces = me.spaces.filter((s) => s !== '*').sort();
     state.selected = new Set(state.spaces);
     $('app').dataset.state = 'signed-in';

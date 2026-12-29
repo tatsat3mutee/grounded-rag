@@ -28,5 +28,6 @@ rag:
     dimensions: ${EMBEDDING_DIMENSIONS:1536}
     # Open models behind an OpenAI-compatible server usually need one, see application-ollama.yml.
     query-prefix: ${EMBEDDING_QUERY_PREFIX:}
+    document-prefix: ${EMBEDDING_DOCUMENT_PREFIX:}
   generation:
     provider: llm

@@ -18,6 +18,9 @@ public class ParentChildChunker {
 
     private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.!?])\\s+(?=[\\p{Lu}\\d\"'(\\[])|\\n\\s*\\n");
 
+    /** "Name: value; Name: value": how TableText writes a row. The first cell may have no name. */
+    private static final Pattern TABLE_ROW = Pattern.compile("[^;]+(; [^;:]+: [^;]+)+");
+
     public record Piece(String parentText, List<String> children, Integer page, String section) {
     }
 
@@ -60,19 +63,49 @@ public class ParentChildChunker {
                 out.add(s);
                 continue;
             }
-            StringBuilder buf = new StringBuilder();
-            for (String word : s.split(" ")) {
-                if (buf.length() > 0 && tokens.estimate(buf + " " + word) > childTokens) {
-                    out.add(buf.toString());
-                    buf.setLength(0);
-                }
-                buf.append(buf.length() == 0 ? "" : " ").append(word);
-            }
-            if (buf.length() > 0) {
-                out.add(buf.toString());
+            if (TABLE_ROW.matcher(s).matches()) {
+                splitRow(s, out);
+            } else {
+                splitWords(s, out);
             }
         }
         return out;
+    }
+
+    /** A row too long for one child is cut between cells, and every part repeats the first cell, which names the row. */
+    private void splitRow(String row, List<String> out) {
+        String[] cells = row.split("; ");
+        StringBuilder buf = new StringBuilder(cells[0]);
+        for (int i = 1; i < cells.length; i++) {
+            if (buf.length() > cells[0].length() && tokens.estimate(buf + "; " + cells[i]) > childTokens) {
+                addPart(buf + ".", out);
+                buf = new StringBuilder(cells[0]);
+            }
+            buf.append("; ").append(cells[i]);
+        }
+        addPart(buf.toString(), out);
+    }
+
+    private void addPart(String part, List<String> out) {
+        if (tokens.estimate(part) <= childTokens) {
+            out.add(part);
+        } else {
+            splitWords(part, out);
+        }
+    }
+
+    private void splitWords(String s, List<String> out) {
+        StringBuilder buf = new StringBuilder();
+        for (String word : s.split(" ")) {
+            if (buf.length() > 0 && tokens.estimate(buf + " " + word) > childTokens) {
+                out.add(buf.toString());
+                buf.setLength(0);
+            }
+            buf.append(buf.length() == 0 ? "" : " ").append(word);
+        }
+        if (buf.length() > 0) {
+            out.add(buf.toString());
+        }
     }
 
     /** Greedy packing of sentences into groups of at most {@code limit} tokens, with sentence overlap. */

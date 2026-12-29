@@ -137,4 +137,12 @@ class DocumentParserTest {
         assertThat(TableText.parseCsv("\"Label; first;\nsecond \"\"x;y\"\"\",Value\nA,1\n"))
                 .containsExactly(java.util.List.of("Label; first;\nsecond \"x;y\"", "Value"), java.util.List.of("A", "1"));
     }
+
+    @Test
+    void aCsvWithoutAHeaderKeepsItsRecords() {
+        var parser = new DocumentParser(java.util.Set.of("csv"), null);
+        assertThat(parser.parse("a.csv", "Tokyo,350\nBerlin,240\n".getBytes()).get(0).text()).isEqualTo("Tokyo; 350.\n\nBerlin; 240.");
+        assertThat(parser.parse("a.csv", "Region,2024,2025\nEU,10,20\n".getBytes()).get(0).text())
+                .isEqualTo("Region: EU; 2024: 10; 2025: 20.");
+    }
 }

@@ -11,6 +11,8 @@ MIT) as a separate container. We read its structured `DoclingDocument` JSON, not
 keeps page numbers, and citations need them. Tables are written as one sentence per row with the
 column names repeated, so a row survives chunking and matches "surcharge in Mumbai" on its own.
 The same rendering applies to Markdown tables and CSV in every profile.
+CSV has no header marker: a first record that contains a figure (other than a year) is read as data. A headerless file
+with only words in its first record is not recognised, so give such files a header row.
 
 The built-in parser stays the default, so the project still runs with no infrastructure. Markdown,
 text and CSV never go to Docling: they already have their structure.

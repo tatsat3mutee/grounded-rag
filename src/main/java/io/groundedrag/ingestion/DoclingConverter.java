@@ -1,5 +1,6 @@
 package io.groundedrag.ingestion;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -10,7 +11,7 @@ import java.util.TreeMap;
 
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -38,6 +39,9 @@ public class DoclingConverter implements DocumentConverter {
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(60);
     private static final long MAX_POLL_MILLIS = 2_000;
 
+    // Unlike a socket timeout, this client's request timeout covers the whole exchange, body included.
+    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(CONNECT_TIMEOUT).build();
     private final String baseUrl;
     private final Duration timeout;
     private final boolean ocr;
@@ -96,14 +100,9 @@ public class DoclingConverter implements DocumentConverter {
 
     private RestClient http(Deadline deadline) {
         Duration left = deadline.remaining();
-        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
-        rf.setConnectTimeout(min(CONNECT_TIMEOUT, left));
-        rf.setReadTimeout(min(HTTP_TIMEOUT, left));
+        JdkClientHttpRequestFactory rf = new JdkClientHttpRequestFactory(client);
+        rf.setReadTimeout(left.compareTo(HTTP_TIMEOUT) < 0 ? left : HTTP_TIMEOUT);
         return RestClient.builder().baseUrl(baseUrl).requestFactory(rf).build();
-    }
-
-    private static Duration min(Duration a, Duration b) {
-        return a.compareTo(b) <= 0 ? a : b;
     }
 
     private String submit(String filename, byte[] bytes, Deadline deadline) {
@@ -159,6 +158,9 @@ public class DoclingConverter implements DocumentConverter {
         private final TreeMap<Integer, String> headings = new TreeMap<>();
         private final StringBuilder text = new StringBuilder();
         private Integer page;
+        /** The last heading, until text or a deeper heading follows it. */
+        private Integer bareHeading;
+        private Integer bareHeadingPage;
 
         Reader(JsonNode doc) {
             this.doc = doc;
@@ -167,6 +169,7 @@ public class DoclingConverter implements DocumentConverter {
         List<ParsedSection> sections() {
             visitAll(doc.path("body").path("children"));
             flush();
+            keepBareHeading();
             return out;
         }
 
@@ -210,18 +213,39 @@ public class DoclingConverter implements DocumentConverter {
 
         private void heading(JsonNode node, int level) {
             flush();
+            if (bareHeading != null && level <= bareHeading) {
+                keepBareHeading();
+            }
             headings.tailMap(level, true).clear();
             headings.put(level, node.path("text").asString("").strip());
+            bareHeading = level;
+            bareHeadingPage = pageOf(node);
+        }
+
+        /** A heading with nothing under it is content too: a title slide, or a poster read by OCR. */
+        private void keepBareHeading() {
+            if (bareHeading != null && !headings.get(bareHeading).isEmpty()) {
+                var above = headings.headMap(bareHeading).values();
+                out.add(new ParsedSection(headings.get(bareHeading), bareHeadingPage,
+                        above.isEmpty() ? null : String.join(" > ", above)));
+            }
+            bareHeading = null;
+        }
+
+        private static Integer pageOf(JsonNode node) {
+            JsonNode number = node.path("prov").path(0).path("page_no");
+            return number.isNumber() ? number.asInt() : null;
         }
 
         private void add(JsonNode node, String s) {
             if (s.isBlank()) {
                 return;
             }
-            JsonNode number = node.path("prov").path(0).path("page_no");
-            if (number.isNumber() && !Integer.valueOf(number.asInt()).equals(page)) {
+            bareHeading = null;
+            Integer at = pageOf(node);
+            if (at != null && !at.equals(page)) {
                 flush();
-                page = number.asInt();
+                page = at;
             }
             text.append(text.isEmpty() ? "" : "\n\n").append(s.strip());
         }
@@ -236,30 +260,30 @@ public class DoclingConverter implements DocumentConverter {
 
         /**
          * Merged cells are repeated in the grid, so stacked header rows combine per column. A blank cell,
-         * such as an empty corner, says nothing about whether its row is a header.
+         * such as an empty corner, says nothing about whether its row is a header. When only some cells of a
+         * leading row are marked, those name their columns and the others stay data.
          */
         private static String table(JsonNode grid) {
             Map<Integer, Set<String>> names = new TreeMap<>();
             List<List<String>> rows = new ArrayList<>();
             for (JsonNode row : grid) {
-                boolean marked = false;
-                boolean unmarked = false;
                 List<String> cells = new ArrayList<>();
+                List<String> marked = new ArrayList<>();
                 for (JsonNode cell : row) {
-                    String value = cell.path("text").asString("");
-                    if (!value.isBlank()) {
-                        boolean header = cell.path("column_header").asBoolean(false);
-                        marked |= header;
-                        unmarked |= !header;
-                    }
-                    cells.add(value);
+                    boolean name = rows.isEmpty() && cell.path("column_header").asBoolean(false);
+                    String value = cell.path("text").asString("").strip();
+                    marked.add(name ? value : "");
+                    cells.add(name ? "" : value);
                 }
-                if (!rows.isEmpty() || !marked || unmarked) {
+                if (marked.stream().allMatch(String::isEmpty)) {
                     rows.add(cells);
                     continue;
                 }
-                for (int i = 0; i < cells.size(); i++) {
-                    names.computeIfAbsent(i, k -> new LinkedHashSet<>()).add(cells.get(i).strip());
+                for (int i = 0; i < marked.size(); i++) {
+                    names.computeIfAbsent(i, k -> new LinkedHashSet<>()).add(marked.get(i));
+                }
+                if (cells.stream().anyMatch(c -> !c.isEmpty())) {
+                    rows.add(cells);
                 }
             }
             return TableText.rows(names.values().stream().map(n -> String.join(" ", n)).toList(), rows);

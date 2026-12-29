@@ -110,8 +110,12 @@ public class DocumentParser {
 
     private static List<ParsedSection> parseCsv(String text) {
         List<List<String>> rows = TableText.parseCsv(text);
-        return rows.size() < 2 ? List.of(new ParsedSection(text, null, null))
-                : List.of(new ParsedSection(TableText.rows(rows.get(0), rows.subList(1, rows.size())), null, null));
+        if (rows.size() < 2) {
+            return List.of(new ParsedSection(text, null, null));
+        }
+        boolean header = TableText.looksLikeHeader(rows.get(0));
+        return List.of(new ParsedSection(TableText.rows(header ? rows.get(0) : List.of(),
+                header ? rows.subList(1, rows.size()) : rows), null, null));
     }
 
     /** Replaces pipe tables (a header line followed by a |---| line) with one sentence per row, outside code blocks. */

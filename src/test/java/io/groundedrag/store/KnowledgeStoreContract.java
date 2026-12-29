@@ -225,4 +225,20 @@ public abstract class KnowledgeStoreContract {
         double after = store().keywordSearch(Set.of(s), "alpha", model.embed("x"), 1).get(0).keywordScore();
         assertThat(after).isCloseTo(before, org.assertj.core.data.Offset.offset(1e-9));
     }
+
+    @Test
+    void wordsAfterAnAbbreviationInATableCellAreFound() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("cells", "limits.csv", "City,Limit\nSt. Louis,240 USD\n");
+        assertThat(store().keywordSearch(io.groundedrag.Fixtures.spaces("cells"), "Louis", f.embedder.embed("Louis"), 5)).hasSize(1);
+    }
+
+    @Test
+    void personalDataInAFileNameStaysOutOfTheChunks() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("names", "jane.doe@example.com.md", "Contract notes.");
+        var hits = store().keywordSearch(io.groundedrag.Fixtures.spaces("names"), "contract", f.embedder.embed("contract"), 5);
+        assertThat(hits).singleElement().satisfies(h -> assertThat(h.sourceName()).doesNotContain("jane"));
+        assertThat(store().keywordSearch(io.groundedrag.Fixtures.spaces("names"), "jane", f.embedder.embed("jane"), 5)).isEmpty();
+    }
 }

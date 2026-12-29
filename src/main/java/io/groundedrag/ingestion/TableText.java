@@ -36,8 +36,21 @@ final class TableText {
         return String.join("\n\n", out);
     }
 
+    /**
+     * One line, and no sentence break inside a cell: a no-break space after "St." keeps "St. Louis" and
+     * the rest of its row together wherever text is cut into sentences.
+     */
     private static String clean(String cell) {
-        return cell == null ? "" : cell.replaceAll("\\s+", " ").strip();
+        return cell == null ? "" : cell.replaceAll("\\s+", " ").strip().replaceAll("(?<=[.!?]) ", "\u00A0");
+    }
+
+    /**
+     * CSV has no marker for a header. A figure in the first record means it is data ("Tokyo,350"), except
+     * for a year, which is a common column name. A headerless file with only words can't be recognised.
+     */
+    static boolean looksLikeHeader(List<String> first) {
+        return first.stream().map(String::strip)
+                .noneMatch(c -> c.matches("[-+]?[\\p{Sc}]?\\d[\\d.,]*\\s?[%\\p{Sc}]?") && !c.matches("(19|20)\\d\\d"));
     }
 
     /** RFC 4180 CSV; the delimiter is whichever of comma, semicolon and tab the first record uses most. */
