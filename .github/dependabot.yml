@@ -7,10 +7,16 @@ updates:
     groups:
       spring:
         patterns: ["org.springframework*"]
+      other-java:
+        patterns: ["*"]
+        exclude-patterns: ["org.springframework*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
