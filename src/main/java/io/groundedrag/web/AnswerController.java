@@ -1,8 +1,10 @@
 package io.groundedrag.web;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import io.groundedrag.config.RagProperties;
 import io.groundedrag.observability.AnswerTrace;
 import io.groundedrag.observability.TraceStore;
 import io.groundedrag.security.Caller;
@@ -26,18 +28,20 @@ class AnswerController {
     record Feedback(int rating, @Size(max = 2000) String comment) {
     }
 
-    record Me(String name, Set<String> spaces, String authMethod) {
+    record Me(String name, Set<String> spaces, String authMethod, List<String> uploadExtensions) {
     }
 
     private final TraceStore traces;
+    private final List<String> uploadExtensions;
 
-    AnswerController(TraceStore traces) {
+    AnswerController(TraceStore traces, RagProperties props) {
         this.traces = traces;
+        this.uploadExtensions = props.ingestion().allowedExtensions().stream().sorted().toList();
     }
 
     @GetMapping("/me")
     Me me(@AuthenticationPrincipal Caller principal) {
-        return new Me(principal.name(), principal.spaces(), principal.method());
+        return new Me(principal.name(), principal.spaces(), principal.method(), uploadExtensions);
     }
 
     /** The full trace behind an answer: chunk ids, scores, verification and stage timings. */

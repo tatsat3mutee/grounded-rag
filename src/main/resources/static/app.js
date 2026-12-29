@@ -48,6 +48,7 @@ async function connect(e) {
   try {
     const me = await api('/api/v1/me');
     store('apiKey', key);
+    $('upload-file').accept = me.uploadExtensions.map((e) => '.' + e).join(',');
     state.spaces = me.spaces.filter((s) => s !== '*').sort();
     state.selected = new Set(state.spaces);
     $('app').dataset.state = 'signed-in';
@@ -155,9 +156,15 @@ function renderSuggestions() {
   }));
 }
 
+/** Models also write [1, 2]; show it as [1][2], one button per source. */
+function splitCitations(text) {
+  return text.replace(/\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})+)\]/g,
+    (_, list) => list.split(/\s*[,;]\s*/).map((n) => `[${n}]`).join(''));
+}
+
 function renderAnswerText(container, text) {
   container.replaceChildren();
-  for (const part of text.split(/(\[\d{1,3}\])/)) {
+  for (const part of splitCitations(text).split(/(\[\d{1,3}\])/)) {
     const m = /^\[(\d{1,3})\]$/.exec(part);
     if (m) {
       const c = el('button', 'cite', m[1]);
@@ -184,10 +191,10 @@ function flashSource(n) {
  * evidence the server's verifier checks numbers against.
  */
 function highlighted(text, answer) {
-  const plain = (answer || '').replace(/\[\d{1,3}\]/g, ' ');
+  const plain = splitCitations(answer || '').replace(/\[\d{1,3}\]/g, ' ');
   const tokens = new Set([
     ...(plain.match(/\b[A-Z][A-Z0-9]*-\d+\b/g) || []),
-    ...(plain.match(/\d[\d,]*(?:\.\d+)?%?/g) || []),
+    ...(plain.match(/\d+(?:,\d+)*(?:\.\d+)?%?/g) || []),
   ]);
   const frag = document.createDocumentFragment();
   if (!tokens.size) { frag.append(text); return frag; }

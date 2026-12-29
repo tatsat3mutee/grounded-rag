@@ -20,8 +20,9 @@ import io.groundedrag.retrieval.ContextSource;
  */
 public class GroundingVerifier {
 
-    private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,3})]");
-    private static final Pattern NUMBER = Pattern.compile("(?<![\\w\\[])\\d[\\d,]*(?:\\.\\d+)?(?![\\w\\]])");
+    /** [1], and [1, 2], which models write however clearly the prompt asks for [1][2]. */
+    private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,3}(?:\\s*[,;]\\s*\\d{1,3})*)]");
+    private static final Pattern NUMBER = Pattern.compile("(?<![\\w\\[])\\d+(?:,\\d+)*(?:\\.\\d+)?(?![\\w\\]])");
     private static final Pattern REFUSAL = Pattern.compile("(?i)i don'?t know|couldn'?t find|not (?:in|covered by) the (?:provided )?documents");
 
     public Verification verify(String answer, List<ContextSource> sources) {
@@ -29,11 +30,9 @@ public class GroundingVerifier {
         Set<Integer> invalid = new TreeSet<>();
         Matcher m = CITATION.matcher(answer);
         while (m.find()) {
-            int n = Integer.parseInt(m.group(1));
-            if (n >= 1 && n <= sources.size()) {
-                valid.add(n);
-            } else {
-                invalid.add(n);
+            for (String number : m.group(1).split("\\s*[,;]\\s*")) {
+                int n = Integer.parseInt(number);
+                (n >= 1 && n <= sources.size() ? valid : invalid).add(n);
             }
         }
 

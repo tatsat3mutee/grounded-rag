@@ -5,8 +5,8 @@ We need dense search, keyword search, metadata filters (space, active version) a
 document versioning. Corpus size per deployment is in the millions of chunks, not billions.
 
 ## Decision
-Use Postgres with pgvector (HNSW, cosine) and built-in full-text search (a generated `tsvector`
-with a GIN index) in the same table. Flyway owns the schema, including indexes.
+Use Postgres 17 with pgvector (HNSW, cosine) for vectors and a BM25 inverted index in plain SQL for
+keywords ([ADR 13](0013-bm25-in-plain-sql.md)). Flyway owns the schema, including indexes.
 
 ## Alternatives
 - **Pinecone, Weaviate or Qdrant.** Better at very large scale and with built-in hybrid search,
@@ -20,5 +20,5 @@ with a GIN index) in the same table. Flyway owns the schema, including indexes.
 - Filtered ANN can under-return for small spaces. This is mitigated with pgvector ≥ 0.8
   `hnsw.iterative_scan`. Beyond roughly 50M chunks, partition by space or move to a dedicated engine
   behind the existing `KnowledgeStore` port.
-- `ts_rank_cd` is not true BM25. RRF only uses ranks, so this matters less than it would for a
-  weighted score sum.
+- This record first said that `ts_rank_cd` not being BM25 "matters less" because RRF only uses ranks.
+  Measuring it proved that wrong: the ranks themselves were poor. ADR 13 replaced it.

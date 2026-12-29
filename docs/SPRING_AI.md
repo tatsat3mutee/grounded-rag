@@ -22,7 +22,7 @@ mapped below.
 | Structured output (`.entity(...)`) | typesafe-intro | `FaithfulnessJudge` | Typed claim-by-claim verdicts |
 | `StructuredOutputValidationAdvisor` | structured-output-validation | `FaithfulnessJudge` | Validates against the JSON schema and re-asks with the error. It caught a real contract bug on first use: `null` evidence in a `String` field |
 | `RelevancyEvaluator`, `FactCheckingEvaluator` | fact-checking-evaluator | `Evaluator.Graders` | Two extra model-graded rows in the evaluation report beside our claim-level judge |
-| Document readers (`PagePdfDocumentReader`, `TikaDocumentReader`) | essential-rag | `DocumentParser` | PDF per page (citations get page numbers), everything else via Tika |
+| Document readers, when Docling is off (`PagePdfDocumentReader`, `TikaDocumentReader`) | essential-rag | `DocumentParser` | PDF per page (citations get page numbers), everything else via Tika |
 | `JTokkitTokenCountEstimator` | | chunking, context budget | Token-accurate chunk sizes and the 3,000-token context budget |
 | Observations (Micrometer) | | automatic | Token usage and latency of model calls, beside our own `rag.stage` timers |
 
@@ -31,8 +31,8 @@ mapped below.
 | Recipe approach | What this project does instead | Why |
 |---|---|---|
 | `QuestionAnswerAdvisor` over a `VectorStore` (essential-rag) | Own pipeline in `RagService` | Needs keyword search, fusion, confidence-based decline *before* the LLM, verification after it and tracing per stage; the advisor chain has no place to stop without calling the model |
-| `VectorStore` abstraction | `KnowledgeStore` port over pgvector + `tsvector` | Vector and full-text search plus the versioned swap must share one transaction (ADR 2); `VectorStore` covers only the vector half |
-| BM25 via a separate Lucene index (hybrid-rag) | Postgres full-text in the same table | No second index to keep in sync with deletes and version swaps |
+| `VectorStore` abstraction | `KnowledgeStore` port over pgvector + a BM25 inverted index | Vector and full-text search plus the versioned swap must share one transaction (ADR 2); `VectorStore` covers only the vector half |
+| BM25 via a separate Lucene index (hybrid-rag) | BM25 in Postgres, in the same transaction (ADR 13) | No second system to keep in sync with deletes and version swaps |
 | LLM-as-reranker returning indexes (rerank-rag) | Cross-encoder over HTTP (`TeiReranker`) | Calibrated scores the confidence policy can threshold, and one model call less per query |
 | Semantic cache in a vector store (semantic-caching) | `SemanticCache` keyed by corpus version | Re-ingesting a document must invalidate answers about it; a similarity-only cache cannot know |
 | `SafeGuardAdvisor` / semantic safeguard (keyword or LLM-judged guardrails) | Not adopted yet | The domain risk here is unsupported answers, handled by abstention and verification. A guard on input topics is a policy decision per deployment; `SafeGuardAdvisor` is the right tool when one exists |

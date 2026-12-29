@@ -25,8 +25,11 @@ obvious candidates on the golden set:
     a fabricated answer.
 
 ## Consequences
-- **Measured offline:** 3 of 3 unanswerable questions declined, and 3 of 34 answerable questions
-  wrongly declined, all paraphrases. That last figure is the quantified argument for turning on
-  the cross-encoder profile.
+- **Measured offline:** 3 of 3 off-topic questions declined, and 4 of 38 answerable questions
+  wrongly declined, all worded differently from their source.
+- **Measured with Qwen3-Reranker:** 3 of 3 off-topic declined and 0 of 38 wrongly declined.
+- **What this policy can't catch:** a near-miss question, where the passage is about the right subject but
+  lacks the answer, scores as high as a real one. Refusing those is the generator's job
+  (docs/EVALUATION.md).
 - **Calibration:** thresholds live in configuration. The rerank profile has its own, because its
   score has a different distribution.

@@ -62,4 +62,19 @@ class GroundingVerifierTest {
         assertThat(v.refusal()).isTrue();
         assertThat(v.grounded()).isTrue();
     }
+
+    @Test
+    void severalCitationsInOneBracketAreCitationsNotFigures() {
+        Verification v = verifier.verify("Team costs 99 USD per month [1, 2].", sources);
+        assertThat(v.citedSources()).containsExactly(1, 2);
+        assertThat(v.grounded()).isTrue();
+        assertThat(verifier.verify("Team costs 99 USD [1, 7].", sources).invalidCitations()).containsExactly(7);
+    }
+
+    @Test
+    void aCommaAfterANumberIsPunctuation() {
+        assertThat(verifier.verify("At 99, the Team plan is the cheapest [1].", sources).unsupportedNumbers()).isEmpty();
+        assertThat(verifier.verify("At 89, the Team plan is the cheapest [1].", sources).unsupportedNumbers())
+                .containsExactly("89");
+    }
 }

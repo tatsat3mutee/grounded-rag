@@ -3,13 +3,14 @@
 ## Context
 Dense embeddings handle paraphrase ("new dad" ≈ "secondary caregiver") but are poor at exact
 identifiers (error codes, SKUs, plan names). Keyword search is the opposite. Their scores are on
-unrelated scales: cosine is in [-1, 1], and ts_rank and BM25 are unbounded.
+unrelated scales: cosine is in [-1, 1], and BM25 is unbounded.
 
 ## Decision
 Run both searches (30 candidates each) and fuse them with RRF: `score = Σ 1 / (60 + rank)`.
-Drop near-duplicates (Jaccard ≥ 0.9), then rerank. Keyword queries OR the content terms, because
+Drop near-duplicates (Jaccard ≥ 0.9), then rerank. A chunk matches a keyword
+query when it contains any of the terms, and BM25 rewards rare terms and more of them. (Postgres'
 `plainto_tsquery` and `websearch_to_tsquery` AND every word, so natural-language questions would
-rarely match. Terms are sanitised to letters and digits, so no tsquery syntax can be injected.
+rarely match.)
 
 ## Alternatives
 - **A weighted sum of normalised scores.** Needs per-corpus tuning, and min-max normalisation is

@@ -8,8 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The single tokenizer shared by BM25, the hashing embedder, the Postgres tsquery builder and the
- * grounding verifier. One definition of "a term" keeps those components consistent.
+ * The single tokenizer shared by the in-memory BM25, the hashing embedder, evidence coverage and the
+ * extractive generator. (Postgres has its own in V3, search_vector, because it stems in the database.)
  */
 public final class TextAnalyzer {
 
@@ -30,6 +30,10 @@ public final class TextAnalyzer {
 
     /** Lower-cased content terms with stopwords removed and a light plural strip. */
     public static List<String> terms(String text) {
+        return terms(text, false);
+    }
+
+    private static List<String> terms(String text, boolean keepDigits) {
         List<String> out = new ArrayList<>();
         if (text == null) {
             return out;
@@ -37,12 +41,34 @@ public final class TextAnalyzer {
         Matcher m = TOKEN.matcher(text.toLowerCase(Locale.ROOT));
         while (m.find()) {
             String t = m.group().replaceAll("'s$", "").replace("'", "");
-            if (t.length() < 2 || STOPWORDS.contains(t)) {
+            if (t.length() < 2 && !(keepDigits && Character.isDigit(t.charAt(0))) || STOPWORDS.contains(t)) {
                 continue;
             }
             out.add(stem(t));
         }
         return out;
+    }
+
+    /** Terms for the keyword index: hyphenated words are split, so "4291" and "NW 4291" find "NW-4291". Single digits stay: they tell NW-1 from NW-2. */
+    public static List<String> searchTerms(String text) {
+        return terms(text == null ? null : text.replace('-', ' ').replace('/', ' '), true);
+    }
+
+    /**
+     * True if the parts of a hyphenated term stand next to each other in the text, so "NW 4291" mentions
+     * "nw-4291". Every part counts, also stopwords and single characters: IN-4291 is not NW-4291.
+     */
+    public static boolean mentions(String text, String hyphenated) {
+        return hyphenated.indexOf('-') > 0 && parts(text).contains(parts(hyphenated));
+    }
+
+    private static String parts(String text) {
+        StringBuilder sb = new StringBuilder(" ");
+        Matcher m = TOKEN.matcher(text.toLowerCase(Locale.ROOT).replace('-', ' ').replace('/', ' '));
+        while (m.find()) {
+            sb.append(stem(m.group().replaceAll("'s$", "").replace("'", ""))).append(' ');
+        }
+        return sb.toString();
     }
 
     /** Deliberately tiny stemmer: enough to match "refunds" with "refund" without a dependency. */

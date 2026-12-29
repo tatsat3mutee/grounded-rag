@@ -33,6 +33,8 @@ record (ADR).
 | Multi-space search silently ANDs filters | `= ANY(...)` filters, covered by a contract test on both stores | `KnowledgeStoreContract` |
 | Small tenants get zero vector hits (filtered HNSW returns its 40 nearest rows, the filter removes them all) | pgvector iterative scan; demonstrated with `EXPLAIN ANALYZE`: 0 rows without it, 30 rows in 2.2 ms with it | `JdbcKnowledgeStore`, [PERFORMANCE](docs/PERFORMANCE.md) |
 | Re-upload deletes the old version before the new one is ready | Versioned ingestion: the old version serves until the new one is fully indexed, then one transaction swaps them | `IngestionService`, [ADR 6](docs/adr/0006-versioned-ingestion-and-state.md) |
+| A table, a scan or a two-column PDF turns into word soup before it is even indexed | Docling reads layout, tables and scans; each table row is indexed as a sentence with its column names. If Docling is down the upload fails visibly instead of indexing a worse version | `DoclingConverter`, [ADR 14](docs/adr/0014-docling-parsing.md) |
+| Postgres full-text ranking looks fine and isn't: it ignores how rare a word is | Real BM25 as an inverted index in Postgres. On the public SciFact benchmark, nDCG@10 went from 0.44 to 0.85 | `JdbcKnowledgeStore`, [ADR 13](docs/adr/0013-bm25-in-plain-sql.md) |
 | Embedding model changed, old vectors silently incomparable | Model name stored per document version; startup check warns; dimension mismatch fails fast | `Embedder`, `StartupChecks` |
 | PII ends up in the index, the cache and the LLM provider | Redacted at ingest (cards only when Luhn-valid) | `PiiRedactor` |
 | Config flags that do nothing | Typed `@ConfigurationProperties`; every value is read by code | `RagProperties` |
@@ -45,16 +47,16 @@ record (ADR).
 ```mermaid
 flowchart LR
   subgraph Ingest["Ingest (async, bounded queue)"]
-    U[Upload] --> H[SHA-256 dedup] --> P[Parse<br/>PDF pages / Markdown sections / Tika]
+    U[Upload] --> H[SHA-256 dedup] --> P[Parse<br/>Docling: layout, tables, OCR<br/>or built-in PDF / Markdown / Tika]
     P --> R[PII redaction] --> C[Parent-child chunking]
-    C --> E[Embed children<br/>with contextual header] --> S[(Store new version)]
+    C --> E[Embed + BM25-index children<br/>with contextual header] --> S[(Store new version)]
     S --> A[Activate: swap versions<br/>+ bump corpus version]
   end
   subgraph Query
     Q[Question + history] --> W[Standalone rewrite] --> QE[Embed]
     QE --> K{Semantic cache<br/>keyed by corpus version}
     K -- hit --> OUT
-    K -- miss --> HY[Hybrid search<br/>pgvector + full-text, RRF]
+    K -- miss --> HY[Hybrid search<br/>pgvector + BM25, RRF]
     HY --> RR[Rerank + confidence]
     RR -- weak --> CR[Reformulate, retry once] --> RR
     RR -- none --> DEC[Decline, no LLM call] --> OUT
@@ -63,6 +65,17 @@ flowchart LR
   end
   A -.-> K
 ```
+
+### The stack, and why
+
+| Part | Choice | Why |
+|---|---|---|
+| Database | **Postgres 17 + pgvector**, for everything | Vectors, BM25, metadata, versions and traces change in one transaction. No second system to keep in sync. Move to a dedicated engine only past roughly 50M chunks ([ADR 2](docs/adr/0002-postgres-pgvector.md)) |
+| Keyword search | BM25 in plain SQL | Works on any managed Postgres with pgvector. `pg_textsearch` is the next step at scale ([ADR 13](docs/adr/0013-bm25-in-plain-sql.md)) |
+| Document parsing | Docling Serve | Tables, reading order, OCR, page numbers for citations |
+| Embeddings | Qwen3-Embedding-0.6B (1024 dimensions) | Open weights (Apache 2.0), multilingual, runs on a CPU |
+| Reranker | Qwen3-Reranker-0.6B on llama.cpp | Same family; its score drives the decision to decline |
+| LLM | Any OpenAI-compatible endpoint, or Ollama | A configuration change, not a code change |
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Design decisions: [docs/adr](docs/adr).
 
@@ -93,10 +106,11 @@ docker compose up --build
 OPENAI_API_KEY=sk-... ./mvnw spring-boot:run -Dspring-boot.run.profiles=openai
 ```
 
-**Fully local LLM** (Ollama) plus a cross-encoder reranker:
+**The full stack, fully local:** Ollama, Docling and a cross-encoder reranker. The images and models take
+about 10 GB on first start, and a GPU helps a lot:
 
 ```bash
-APP_PROFILES=postgres,ollama,rerank docker compose --profile ollama --profile rerank up --build
+APP_PROFILES=postgres,ollama,docling,rerank docker compose --profile ollama --profile docling --profile rerank up --build
 ```
 
 Then pull the two Ollama models into the running container:
@@ -106,7 +120,7 @@ docker compose exec ollama ollama pull llama3.2
 ```
 
 ```bash
-docker compose exec ollama ollama pull nomic-embed-text
+docker compose exec ollama ollama pull qwen3-embedding:0.6b
 ```
 
 All profiles and properties: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
@@ -140,27 +154,25 @@ an `Authorization: Bearer <JWT>` from your identity provider. Errors are RFC 945
 
 ## Evaluation
 
-The golden set has 37 questions over 8 fictional policy and product documents: plain lookups,
-paraphrases, exact identifiers like error codes, cross-space questions and unanswerable ones.
-It runs on every build.
+The golden set has 49 questions over 9 fictional policy and product documents: plain lookups,
+paraphrases, exact identifiers, table cells, cross-space questions, off-topic questions, and
+near-misses, where the right document exists but doesn't hold the answer.
 
-| Retrieval (offline CI, k=6) | Recall@6 | MRR | nDCG@6 |
-|---|---|---|---|
-| Hybrid (RRF) | 1.000 | 0.890 | 0.919 |
-| Vector only | 0.941 | 0.777 | 0.821 |
-| Keyword only | 1.000 | 0.951 | 0.964 |
+| | Offline CI baseline | Full local stack |
+|---|---|---|
+| Models | hashing embedding, extractive answers | Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, Llama 3.2 3B |
+| Hybrid recall@6 / MRR | 1.000 / 0.901 | 1.000 / 1.000 |
+| Answers containing the expected fact | 31 / 38 | **35 / 38** |
+| Answerable questions wrongly declined | 4 / 38 | **0 / 38** |
+| Off-topic questions declined | 3 / 3 | 3 / 3 |
+| Near-miss questions refused | 1 / 8 | **8 / 8** |
 
-| End to end (offline CI) | Value |
-|---|---|
-| Unanswerable questions correctly declined | 3 / 3 |
-| Answerable questions wrongly declined | 3 / 34 (all paraphrases) |
-| Answers that passed verification | 34 / 34 |
-| Answers containing the expected fact | 28 / 34 |
+The left column runs on every build and fails it below the baseline. The right column was measured on Postgres on
+4 CPUs. The golden set is small and was written for this project, so keyword ranking was also measured on
+the public **SciFact** benchmark (5,183 documents): nDCG@10 went from 0.440 with Postgres' `ts_rank_cd` to
+**0.852** with BM25.
 
-These numbers use the offline hashing embedding, which is lexical, so keyword-only search wins
-here. That is expected, and it is reported as measured rather than hidden. The same harness runs
-against real models with one flag. Method, the confidence-calibration analysis, and how to
-reproduce: [docs/EVALUATION.md](docs/EVALUATION.md).
+Method, confidence calibration, limits, and how to reproduce: [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ## Performance
 
@@ -168,8 +180,8 @@ Service overhead with offline models (so model latency is excluded), on 4 CPUs a
 
 | Store | Chunks | Retrieve p50 / p95 | Full answer p50 / p95 |
 |---|---|---|---|
-| Postgres (pgvector HNSW + GIN) | 9,250 | 12.9 / 38.8 ms | 22.5 / 75.3 ms |
-| In-memory | 9,250 | 13.9 / 21.1 ms | 33.8 / 55.3 ms |
+| Postgres (pgvector HNSW + BM25 index) | 9,250 | 8.6 / 15.7 ms | 18.4 / 31.6 ms |
+| In-memory | 9,250 | 11.2 / 14.8 ms | 30.2 / 39.2 ms |
 
 On Java 25 the container starts in about 1.9 s instead of 4.2 s, thanks to an AOT cache recorded at
 image build. Compact object headers cut live heap by 7%.
@@ -180,20 +192,22 @@ other. Method, the 46k-chunk run, and the iterative-scan evidence: [docs/PERFORM
 
 ## Quality gates
 
-`./mvnw verify` (CI on every push) runs 126 tests and fails the build on any of these:
+`./mvnw verify` (CI on every push) runs 189 tests and fails the build on any of these:
 
 - **Architecture rules (ArchUnit):** domain packages carry no Spring web or security types, only
   the store touches JDBC, and there are no package cycles.
 - **Store contracts:** the same tests run against the in-memory store and real Postgres + pgvector
-  (Testcontainers, which also exercises the Flyway migration and its indexes).
+  (Testcontainers, which also exercises the Flyway migrations and their indexes).
+- **Docling tests:** recorded responses in the build, and a separate CI job against the real service
+  (a PDF table, a scan, a Word table).
 - **API tests**, including JWT validation (expired, forged, wrong audience) and rate limiting.
 - **MCP tests** with the official MCP Java client: tools listed, cited search, verified answers,
   forbidden spaces refused, no key no connection.
 - **Spring AI integration tests:** the retriever inside a real `ChatClient` + `RetrievalAugmentationAdvisor`,
   and conversation memory on both the in-process and JDBC repositories.
 - **A streaming test over a real socket.** It catches the SSE/async-dispatch security bug that MockMvc cannot.
-- **The evaluation quality gate** on the golden set.
-- **Line coverage ≥ 85%** (JaCoCo; currently about 92%).
+- **The evaluation quality gate** on the golden set, on both stores.
+- **Line coverage ≥ 85%** (JaCoCo; currently about 93%).
 
 ## Project layout
 
@@ -222,9 +236,11 @@ docs/            architecture, ADRs, evaluation, performance, configuration, int
 - The answer cache is in-process (correct across replicas because it is keyed by corpus version,
   but not shared). Conversation memory is persisted in Postgres through Spring AI's
   `JdbcChatMemoryRepository`.
-- Scanned PDFs need OCR, which is not included.
-- The offline profile cannot handle paraphrases. That is the measured case for running the
-  cross-encoder profile ([EVALUATION](docs/EVALUATION.md)).
+- Scans need the `docling` profile; the built-in parser reads only a PDF's text layer.
+- Changing the embedding model means a new database and a re-ingest.
+- The offline profile cannot handle paraphrases or refuse near-miss questions. Use real models for that.
+- On 4 CPUs without a GPU, a full answer takes about 9 s: 3.4 s for reranking and 5.4 s for the LLM.
+- The LLM-as-judge faithfulness score has not been run; it needs a stronger model than the one tested.
 - Rate-limit buckets are per instance; use Redis (Bucket4j) for a global limit across replicas.
 - Access control is per space. Per-document ACLs would be a pre-filter in the store.
 

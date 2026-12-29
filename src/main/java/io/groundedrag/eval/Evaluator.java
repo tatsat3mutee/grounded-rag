@@ -35,7 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Retrieval, per mode (hybrid / vector / keyword): recall@k, MRR, nDCG@k at document level.
  *       This is the ablation that justifies hybrid search with numbers instead of opinion.</li>
  *   <li>End to end: answer contains the expected fact, answer is grounded (verifier), and
- *       unanswerable questions are declined instead of answered.</li>
+ *       unanswerable questions are declined instead of answered. Near-miss questions (the topic is
+ *       covered, the answer is not) are scored apart: retrieval looks right for them, so only a
+ *       model that reads the evidence can decline.</li>
  * </ul>
  * Runs in CI as a quality gate (see RetrievalQualityGateTest) and against real models with
  * {@code --rag.eval.run=true}.
@@ -49,7 +51,7 @@ public class Evaluator {
     /** Model-graded scores are null when no judge model was configured. */
     public record AnswerScores(int answerable, double factAccuracy, double groundedRate, int unanswerable,
             double abstentionAccuracy, double falseAbstentionRate, Double faithfulness, Double contextConsistency,
-            Double factCheck, List<String> failures) {
+            Double factCheck, int nearMisses, double nearMissDeclined, String confidence, List<String> failures) {
     }
 
     /**
@@ -161,9 +163,13 @@ public class Evaluator {
         int answerable = 0, correct = 0, grounded = 0, unanswerable = 0, abstained = 0, falseAbstain = 0;
         double faithfulnessSum = 0;
         int judged = 0, consistencyPass = 0, consistencyRuns = 0, factPass = 0, factRuns = 0;
+        int nearMisses = 0, nearMissDeclined = 0;
+        Map<String, List<Double>> confidence = new java.util.TreeMap<>();
         List<String> failures = new ArrayList<>();
         for (EvalCase c : cases) {
             ChatAnswer a = rag.ask(new RagService.Question("eval", spaces(c), c.question(), null));
+            confidence.computeIfAbsent(c.answerable() ? "answerable" : c.type(), k -> new ArrayList<>())
+                    .add(a.confidence().score());
             boolean declined = a.sources().isEmpty() || (a.verification() != null && a.verification().refusal());
             if (c.answerable()) {
                 answerable++;
@@ -189,7 +195,7 @@ public class Evaluator {
                     }
                     if (graders.contextConsistency() != null || graders.factCheck() != null) {
                         var request = new org.springframework.ai.evaluation.EvaluationRequest(c.question(),
-                                a.sources().stream().map(s -> new org.springframework.ai.document.Document(s.excerpt())).toList(),
+                                a.sources().stream().map(s -> new org.springframework.ai.document.Document(s.evidence())).toList(),
                                 a.answer());
                         if (graders.contextConsistency() != null) {
                             consistencyRuns++;
@@ -209,6 +215,13 @@ public class Evaluator {
                         }
                     }
                 }
+            } else if (c.nearMiss()) {
+                nearMisses++;
+                if (declined) {
+                    nearMissDeclined++;
+                } else {
+                    failures.add(c.id() + " answered a near-miss question");
+                }
             } else {
                 unanswerable++;
                 if (declined || a.confidence().level() == ConfidenceLevel.NONE) {
@@ -222,7 +235,8 @@ public class Evaluator {
                 ratio(abstained, unanswerable), ratio(falseAbstain, answerable),
                 judge == null || judged == 0 ? null : faithfulnessSum / judged,
                 consistencyRuns == 0 ? null : (double) consistencyPass / consistencyRuns,
-                factRuns == 0 ? null : (double) factPass / factRuns, failures);
+                factRuns == 0 ? null : (double) factPass / factRuns,
+                nearMisses, ratio(nearMissDeclined, nearMisses), describe(confidence), failures);
     }
 
     public static String markdown(List<RetrievalScores> retrieval, AnswerScores answers, String setup) {
@@ -245,16 +259,29 @@ public class Evaluator {
                     | False abstentions | %.3f |
                     | Unanswerable questions | %d |
                     | Correctly declined | %.3f |
+                    | Near-miss questions | %d |
+                    | Near-miss declined | %.3f |
                     | Faithfulness, claim by claim (FaithfulnessJudge) | %s |
                     | In line with context (Spring AI RelevancyEvaluator) | %s |
                     | Whole answer supported (Spring AI FactCheckingEvaluator) | %s |
                     """, answers.answerable(), answers.factAccuracy(), answers.groundedRate(),
                     answers.falseAbstentionRate(), answers.unanswerable(), answers.abstentionAccuracy(),
+                    answers.nearMisses(), answers.nearMissDeclined(),
                     rate(answers.faithfulness()), rate(answers.contextConsistency()), rate(answers.factCheck())));
+            sb.append("\nConfidence scores:\n\n").append(answers.confidence());
             if (!answers.failures().isEmpty()) {
                 sb.append("\nFailures: ").append(String.join("; ", answers.failures())).append('\n');
             }
         }
+        return sb.toString();
+    }
+
+    /** Confidence per group, sorted: shows whether a threshold can separate them, and where to put it. */
+    private static String describe(Map<String, List<Double>> confidence) {
+        StringBuilder sb = new StringBuilder();
+        confidence.forEach((group, scores) -> sb.append("- ").append(group).append(": ")
+                .append(scores.stream().sorted().map(d -> String.format(Locale.ROOT, "%.3f", d))
+                        .collect(java.util.stream.Collectors.joining(" "))).append('\n'));
         return sb.toString();
     }
 

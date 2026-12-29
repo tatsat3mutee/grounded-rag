@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.RetrievedChunk;
 import io.groundedrag.domain.TextAnalyzer;
 
@@ -29,7 +30,8 @@ public class NoopReranker implements Reranker {
 
     @Override
     public double confidence(String query, List<RetrievedChunk> ranked) {
-        return evidenceCoverage(query, ranked.stream().limit(EVIDENCE_CHUNKS).map(RetrievedChunk::text).toList());
+        return evidenceCoverage(query, ranked.stream().limit(EVIDENCE_CHUNKS)
+                .map(c -> ContextualHeader.searchText(c.sourceName(), c.section(), c.text())).toList());
     }
 
     static double evidenceCoverage(String query, List<String> evidence) {
@@ -38,13 +40,16 @@ public class NoopReranker implements Reranker {
             return 0;
         }
         Set<String> available = new HashSet<>();
-        evidence.forEach(e -> available.addAll(TextAnalyzer.terms(e)));
+        evidence.forEach(e -> {
+            available.addAll(TextAnalyzer.terms(e));
+            available.addAll(TextAnalyzer.searchTerms(e)); // as the keyword index: "parental-leave" also covers "parental"
+        });
         double total = 0;
         double found = 0;
         for (String t : terms) {
             double w = t.chars().anyMatch(Character::isDigit) ? 2 : 1;
             total += w;
-            if (available.contains(t)) {
+            if (available.contains(t) || evidence.stream().anyMatch(e -> TextAnalyzer.mentions(e, t))) {
                 found += w;
             }
         }

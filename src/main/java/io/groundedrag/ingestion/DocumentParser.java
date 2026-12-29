@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,17 +17,31 @@ import org.springframework.core.io.Resource;
 
 /**
  * Turns bytes into sections with citation metadata.
- * PDF: one section per page (page numbers end up in citations). Markdown: one section per heading.
- * Everything else allowed (DOCX, PPTX, HTML, ...): Apache Tika via Spring AI.
+ * Markdown: one section per heading. CSV and Markdown tables: one sentence per row ({@link TableText}).
+ * PDF, Office, HTML and images go to the {@link DocumentConverter} (Docling) when one is configured.
+ * Without it, PDF is read as plain text, one section per page, and the rest goes through Apache Tika:
+ * enough for simple documents, but table structure is lost and scans have no text.
  */
 public class DocumentParser {
 
     private static final Pattern MD_HEADING = Pattern.compile("(?m)^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
 
+    /** A fenced code block, up to its closing fence or the end of the text. */
+    private static final Pattern MD_FENCE = Pattern.compile(
+            "(?ms)^ {0,3}(`{3,}|~{3,})[^`\\n]*\\n.*?(?:^ {0,3}\\1[`~]*[ \\t]*$|\\z)");
+    private static final Pattern MD_TABLE_RULE = Pattern.compile("\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?");
+
     private final Set<String> allowedExtensions;
+    private final DocumentConverter converter;
 
     public DocumentParser(Set<String> allowedExtensions) {
+        this(allowedExtensions, null);
+    }
+
+    /** @param converter may be null: every format is then read by the built-in readers */
+    public DocumentParser(Set<String> allowedExtensions, DocumentConverter converter) {
         this.allowedExtensions = allowedExtensions;
+        this.converter = converter;
     }
 
     public static String extension(String filename) {
@@ -45,18 +60,26 @@ public class DocumentParser {
     public List<ParsedSection> parse(String filename, byte[] bytes) {
         validate(filename);
         String ext = extension(filename);
-        List<ParsedSection> sections = switch (ext) {
+        boolean converted = converter != null && converter.supports(ext);
+        List<ParsedSection> sections = converted ? converter.convert(filename, bytes) : switch (ext) {
             case "pdf" -> parsePdf(filename, bytes);
-            case "md", "markdown" -> parseMarkdown(new String(bytes, StandardCharsets.UTF_8));
-            case "txt", "csv" -> List.of(new ParsedSection(new String(bytes, StandardCharsets.UTF_8), null, null));
+            case "md", "markdown" -> parseMarkdown(text(bytes));
+            case "csv" -> parseCsv(text(bytes));
+            case "txt" -> List.of(new ParsedSection(text(bytes), null, null));
             default -> parseWithTika(filename, bytes);
         };
         List<ParsedSection> nonEmpty = sections.stream().filter(s -> s.text() != null && !s.text().isBlank()).toList();
         if (nonEmpty.isEmpty()) {
             throw new UnsupportedDocumentException("No extractable text in " + filename
-                    + " (scanned PDFs need OCR, which is not enabled)");
+                    + (converted ? "" : " (scans and images need OCR: enable the docling profile)"));
         }
         return nonEmpty;
+    }
+
+    /** UTF-8 without the byte-order mark that Windows tools put in front. */
+    static String text(byte[] bytes) {
+        String s = new String(bytes, StandardCharsets.UTF_8);
+        return s.startsWith("\uFEFF") ? s.substring(1) : s;
     }
 
     private static Resource resource(String filename, byte[] bytes) {
@@ -85,12 +108,65 @@ public class DocumentParser {
         return out;
     }
 
+    private static List<ParsedSection> parseCsv(String text) {
+        List<List<String>> rows = TableText.parseCsv(text);
+        if (rows.size() < 2) {
+            return List.of(new ParsedSection(text, null, null));
+        }
+        boolean header = TableText.looksLikeHeader(rows.get(0));
+        return List.of(new ParsedSection(TableText.rows(header ? rows.get(0) : List.of(),
+                header ? rows.subList(1, rows.size()) : rows), null, null));
+    }
+
+    /** Replaces pipe tables (a header line followed by a |---| line) with one sentence per row, outside code blocks. */
+    static String expandMarkdownTables(String text) {
+        StringBuilder out = new StringBuilder();
+        Matcher fence = MD_FENCE.matcher(text);
+        int start = 0;
+        while (fence.find()) {
+            out.append(expandTables(text.substring(start, fence.start()))).append(fence.group());
+            start = fence.end();
+        }
+        return out.append(expandTables(text.substring(start))).toString();
+    }
+
+    private static String expandTables(String text) {
+        List<String> lines = text.lines().toList();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            boolean table = lines.get(i).contains("|") && i + 1 < lines.size() && lines.get(i + 1).contains("|")
+                    && MD_TABLE_RULE.matcher(lines.get(i + 1).strip()).matches();
+            if (!table) {
+                out.append(lines.get(i)).append('\n');
+                continue;
+            }
+            List<String> header = markdownCells(lines.get(i));
+            List<List<String>> rows = new ArrayList<>();
+            for (i += 2; i < lines.size() && lines.get(i).contains("|"); i++) {
+                rows.add(markdownCells(lines.get(i)));
+            }
+            i--;
+            out.append('\n').append(TableText.rows(header, rows)).append("\n\n");
+        }
+        return out.toString();
+    }
+
+    private static List<String> markdownCells(String line) {
+        String inner = line.strip().replaceFirst("^\\|", "").replaceFirst("(?<!\\\\)\\|$", "");
+        return Pattern.compile("(?<!\\\\)\\|").splitAsStream(inner).map(c -> c.strip().replace("\\|", "|")).toList();
+    }
+
     static List<ParsedSection> parseMarkdown(String text) {
         List<ParsedSection> out = new ArrayList<>();
+        List<MatchResult> code = MD_FENCE.matcher(text).results().toList();
         Matcher m = MD_HEADING.matcher(text);
         int start = 0;
         String heading = null;
         while (m.find()) {
+            int at = m.start();
+            if (code.stream().anyMatch(c -> c.start() <= at && at < c.end())) {
+                continue; // a comment in a code sample
+            }
             addIfText(out, text.substring(start, m.start()), heading);
             heading = m.group(2).trim();
             start = m.end();
@@ -101,7 +177,7 @@ public class DocumentParser {
 
     private static void addIfText(List<ParsedSection> out, String body, String heading) {
         if (!body.isBlank()) {
-            out.add(new ParsedSection(body.strip(), null, heading));
+            out.add(new ParsedSection(expandMarkdownTables(body).strip(), null, heading));
         }
     }
 }

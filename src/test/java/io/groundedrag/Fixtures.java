@@ -56,7 +56,7 @@ public final class Fixtures {
     public Fixtures(KnowledgeStore store, Executor executor) {
         this.store = store;
         this.ingestion = new IngestionService(store,
-                new DocumentParser(Set.of("md", "txt", "pdf", "html")),
+                new DocumentParser(Set.of("md", "txt", "pdf", "html", "csv")),
                 new PiiRedactor(true),
                 new ParentChildChunker(TOKENS, 700, 180, 40),
                 embedder, executor, meters);

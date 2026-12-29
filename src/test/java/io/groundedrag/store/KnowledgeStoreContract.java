@@ -160,4 +160,97 @@ public abstract class KnowledgeStoreContract {
         DocumentRecord doc = index(s, "a.md", "m".repeat(64), "secret");
         assertThat(store().findDocument(space("intruder"), doc.id())).isEmpty();
     }
+
+    private DocumentRecord indexSection(SpaceId space, String source, String section, String text) {
+        DocumentRecord doc = store().createDocument(space, source, UUID.randomUUID().toString().replace("-", "").repeat(2), "text/plain");
+        ParentChunk parent = new ParentChunk(UUID.randomUUID(), doc.id(), space, 0, text);
+        store().saveChunks(doc.id(), List.of(parent), List.of(new Chunk(UUID.randomUUID(), doc.id(), parent.id(), space,
+                0, text, source, null, section, model.embed(text))));
+        store().activate(doc.id(), "m", 1);
+        return doc;
+    }
+
+    @Test
+    void identifiersMatchOnTheirOwn() {
+        SpaceId s = space("ident");
+        indexSection(s, "a.md", null, "NW-4291 is returned when the quota is exhausted");
+        indexSection(s, "b.md", null, "NW-5000 is returned when the server fails");
+        assertThat(keyword(Set.of(s), "4291")).singleElement().asString().startsWith("NW-4291");
+        assertThat(keyword(Set.of(s), "NW-4291").get(0)).startsWith("NW-4291");
+    }
+
+    @Test
+    void aRareTermOutweighsRepeatedCommonOnes() {
+        SpaceId s = space("idf");
+        for (int i = 0; i < 8; i++) {
+            indexSection(s, "common-" + i + ".md", null, "plan plan plan account account details number " + i);
+        }
+        indexSection(s, "rare.md", null, "the sabbatical option needs an account with two years of service and manager approval");
+        assertThat(keyword(Set.of(s), "account plan sabbatical").get(0)).contains("sabbatical");
+    }
+
+    @Test
+    void theSectionHeadingAndFileNameAreSearchable() {
+        SpaceId s = space("head");
+        indexSection(s, "a.md", "Refund window", "It is 30 days.");
+        indexSection(s, "parental-leave.pdf", null, "It is 26 weeks.");
+        assertThat(keyword(Set.of(s), "refund window")).containsExactly("It is 30 days.");
+        assertThat(keyword(Set.of(s), "parental leave")).containsExactly("It is 26 weeks.");
+    }
+
+    @Test
+    void anotherTenantsVocabularyDoesNotChangeTheRanking() {
+        SpaceId s = space("mine");
+        SpaceId other = space("theirs");
+        indexSection(s, "a.md", null, "alpha report for the board");
+        indexSection(s, "b.md", null, "beta report for the board");
+        indexSection(s, "c.md", null, "beta summary for the staff");
+        double before = store().keywordSearch(Set.of(s), "alpha beta", model.embed("x"), 1).get(0).keywordScore();
+        for (int i = 0; i < 5; i++) {
+            indexSection(other, "o" + i + ".md", null, "alpha alpha alpha");
+        }
+        double after = store().keywordSearch(Set.of(s), "alpha beta", model.embed("x"), 1).get(0).keywordScore();
+        assertThat(after).isEqualTo(before);
+    }
+
+    @Test
+    void scoresAreTheSameAfterReplacingAndDeletingDocuments() {
+        SpaceId s = space("stats");
+        indexSection(s, "a.md", null, "alpha report");
+        indexSection(s, "b.md", null, "beta summary");
+        double before = store().keywordSearch(Set.of(s), "alpha", model.embed("x"), 1).get(0).keywordScore();
+        DocumentRecord extra = indexSection(s, "c.md", null, "alpha alpha gamma delta epsilon");
+        indexSection(s, "b.md", null, "beta summary");
+        store().deleteDocument(s, extra.id());
+        double after = store().keywordSearch(Set.of(s), "alpha", model.embed("x"), 1).get(0).keywordScore();
+        assertThat(after).isCloseTo(before, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    @Test
+    void wordsAfterAnAbbreviationInATableCellAreFound() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("cells", "limits.csv", "City,Limit\nSt. Louis,240 USD\n");
+        assertThat(store().keywordSearch(io.groundedrag.Fixtures.spaces("cells"), "Louis", f.embedder.embed("Louis"), 5)).hasSize(1);
+    }
+
+    @Test
+    void personalDataInAFileNameStaysOutOfTheChunks() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("names", "jane.doe@example.com.md", "Contract notes.");
+        var hits = store().keywordSearch(io.groundedrag.Fixtures.spaces("names"), "contract", f.embedder.embed("contract"), 5);
+        assertThat(hits).singleElement().satisfies(h -> assertThat(h.sourceName()).doesNotContain("jane"));
+        assertThat(store().keywordSearch(io.groundedrag.Fixtures.spaces("names"), "jane", f.embedder.embed("jane"), 5)).isEmpty();
+    }
+
+    @Test
+    void aSingleDigitTellsTwoCodesApart() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("codes", "a.md", "NW-1 means wait.");
+        f.ingest("codes", "b.md", "NW-2 means stop.");
+        var embedding = f.embedder.embed("code");
+        for (String code : java.util.List.of("1", "2")) {
+            var hits = store().keywordSearch(io.groundedrag.Fixtures.spaces("codes"), "NW-" + code, embedding, 5);
+            assertThat(hits.get(0).text()).contains("NW-" + code);
+        }
+    }
 }

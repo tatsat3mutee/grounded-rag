@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.TextAnalyzer;
 import io.groundedrag.retrieval.ContextSource;
 import reactor.core.publisher.Flux;
@@ -34,16 +35,24 @@ public class ExtractiveAnswerGenerator implements AnswerGenerator {
                     continue;
                 }
                 // Identifiers and figures ("NW-4291", "2026") are far more specific than words.
-                double hits = terms.stream().filter(q::contains).distinct()
+                double hits = q.stream().filter(t -> terms.contains(t) || TextAnalyzer.mentions(sentence, t))
                         .mapToDouble(t -> t.chars().anyMatch(Character::isDigit) ? 3 : 1).sum();
                 // Rank-weighted overlap: earlier sources are more relevant.
                 double score = hits / Math.sqrt(terms.size()) / (1 + 0.15 * (s.number() - 1));
                 if (hits > 0) {
-                    candidates.add(new Candidate(sentence.strip(), s.number(), score, order++));
+                    candidates.add(new Candidate(sentence.strip().replaceAll("\\s+", " "), s.number(), score, order++));
                 }
             }
         }
         if (candidates.isEmpty()) {
+            // The topic may be only in the file name: "It is 26 weeks." in parental-leave.md.
+            for (ContextSource s : sources) {
+                String header = ContextualHeader.searchText(s.chunk().sourceName(), s.chunk().section(), "");
+                List<String> words = TextAnalyzer.searchTerms(header);
+                if (q.stream().anyMatch(t -> words.contains(t) || TextAnalyzer.mentions(header, t))) {
+                    return withCitation(s.text().split("(?<=[.!?])\\s+")[0].strip().replaceAll("\\s+", " "), s.number());
+                }
+            }
             return "I don't know based on the provided documents.";
         }
         double best = candidates.stream().mapToDouble(Candidate::score).max().orElse(0);

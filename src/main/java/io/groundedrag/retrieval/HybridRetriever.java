@@ -22,7 +22,7 @@ import io.groundedrag.store.KnowledgeStore;
  * Dense + keyword retrieval fused with Reciprocal Rank Fusion, near-duplicate removal, then
  * reranking and a confidence verdict.
  *
- * <p>Why RRF: cosine and BM25/ts_rank live on unrelated scales, so a weighted sum needs per-corpus
+ * <p>Why RRF: cosine and BM25 live on unrelated scales, so a weighted sum needs per-corpus
  * tuning. RRF only uses ranks ({@code 1 / (k + rank)}), needs no normalisation and is robust.
  * Why both: embeddings miss exact identifiers (error codes, SKUs, plan names); keyword search
  * misses paraphrases. The evaluation harness measures each mode separately.

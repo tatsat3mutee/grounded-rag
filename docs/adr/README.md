@@ -16,3 +16,5 @@ Short records of decisions that shaped the design: context, decision, alternativ
 | [0010](0010-no-langchain-langgraph-yet.md) | No LangChain4j or LangGraph4j yet, and the conditions that would change it |
 | [0011](0011-java-25.md) | Java 25: virtual threads without pinning, AOT cache, compact object headers |
 | [0012](0012-spring-ai-as-integration-surface.md) | Spring AI modular RAG and MCP as the integration surface, our pipeline as the engine |
+| [0013](0013-bm25-in-plain-sql.md) | BM25 as an inverted index in plain SQL rather than `ts_rank_cd` or an extension |
+| [0014](0014-docling-parsing.md) | Docling for document understanding, with no silent fallback |

@@ -1,4 +1,4 @@
-# Fully local: ollama pull llama3.2 && ollama pull nomic-embed-text
+# Fully local: ollama pull llama3.2 && ollama pull qwen3-embedding:0.6b
 spring:
   ai:
     model:
@@ -12,12 +12,16 @@ spring:
           temperature: 0.1
       embedding:
         options:
-          model: nomic-embed-text
+          model: ${EMBEDDING_MODEL:qwen3-embedding:0.6b}
 
 rag:
   embedding:
     provider: spring-ai
-    model-name: ollama/nomic-embed-text
-    dimensions: 768
+    model-name: ollama/${EMBEDDING_MODEL:qwen3-embedding:0.6b}
+    dimensions: ${EMBEDDING_DIMENSIONS:1024}
+    # Qwen3-Embedding wants an instruction in front of questions and nothing in front of passages.
+    # Other models differ: nomic-embed-text needs "search_query: " and "search_document: ".
+    query-prefix: "${EMBEDDING_QUERY_PREFIX:Instruct: Given a question, retrieve passages that answer the question\nQuery: }"
+    document-prefix: "${EMBEDDING_DOCUMENT_PREFIX:}"
   generation:
     provider: llm

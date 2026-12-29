@@ -1,9 +1,12 @@
-# Cross-encoder reranking (docker compose --profile rerank up starts BAAI/bge-reranker-base).
-# Confidence now thresholds the cross-encoder's sigmoid score instead of cosine similarity.
+# Cross-encoder reranking (docker compose --profile rerank up starts Qwen3-Reranker-0.6B on llama.cpp).
+# Confidence thresholds the cross-encoder's score instead of evidence coverage.
 rag:
   rerank:
     provider: tei
     url: ${RERANK_URL:http://localhost:8081}
+    # Sized for a CPU: about 0.35 s per passage on 4 cores. With a GPU, use 30 and PT3S.
+    max-candidates: ${RERANK_MAX_CANDIDATES:10}
+    timeout: ${RERANK_TIMEOUT:PT15S}
   confidence:
     high: 0.7
     medium: 0.3

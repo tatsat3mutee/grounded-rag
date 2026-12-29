@@ -17,6 +17,8 @@ import io.groundedrag.generation.HeuristicQueryRewriter;
 import io.groundedrag.generation.LlmAnswerGenerator;
 import io.groundedrag.generation.LlmQueryRewriter;
 import io.groundedrag.generation.QueryRewriter;
+import io.groundedrag.ingestion.DoclingConverter;
+import io.groundedrag.ingestion.DocumentConverter;
 import io.groundedrag.ingestion.DocumentParser;
 import io.groundedrag.ingestion.IngestionService;
 import io.groundedrag.ingestion.ParentChildChunker;
@@ -36,6 +38,7 @@ import io.groundedrag.retrieval.TeiReranker;
 import io.groundedrag.store.InMemoryKnowledgeStore;
 import io.groundedrag.store.JdbcKnowledgeStore;
 import io.groundedrag.store.KnowledgeStore;
+import io.groundedrag.store.V2_1__Redact_chunk_metadata;
 import io.groundedrag.springai.GroundedDocumentRetriever;
 import io.groundedrag.springai.StandaloneQueryTransformer;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -99,6 +102,12 @@ public class RagConfiguration {
             return new JdbcTraceStore(jdbc, json);
         }
 
+        /** Runs before V3 on databases that already hold documents. */
+        @Bean
+        V2_1__Redact_chunk_metadata redactChunkMetadata(RagProperties props) {
+            return new V2_1__Redact_chunk_metadata(new PiiRedactor(props.ingestion().redactPii())::redact);
+        }
+
         /** Conversations survive restarts and are shared by replicas; table from Flyway V2. */
         @Bean
         ChatMemoryRepository postgresChatMemoryRepository(JdbcTemplate jdbc) {
@@ -128,14 +137,15 @@ public class RagConfiguration {
                     + "set spring.ai.model.embedding (openai|ollama)");
         });
         String name = cfg.modelName().isBlank() ? model.getClass().getSimpleName() : cfg.modelName();
-        return new Embedder(model, name, cfg.dimensions(), cfg.batchSize());
+        return new Embedder(model, name, cfg.dimensions(), cfg.batchSize(), cfg.queryPrefix(), cfg.documentPrefix());
     }
 
     @Bean
     Reranker reranker(RagProperties props) {
         return switch (props.rerank().provider()) {
             case "none" -> new NoopReranker();
-            case "tei" -> new TeiReranker(props.rerank().url(), props.rerank().timeout());
+            case "tei" -> new TeiReranker(props.rerank().url(), props.rerank().timeout(),
+                    props.rerank().maxCandidates());
             default -> throw new IllegalStateException("Unknown rag.rerank.provider " + props.rerank().provider());
         };
     }
@@ -230,10 +240,18 @@ public class RagConfiguration {
             Embedder embedder, ThreadPoolTaskExecutor ingestionExecutor, MeterRegistry meters) {
         RagProperties.Chunking c = props.chunking();
         return new IngestionService(store,
-                new DocumentParser(props.ingestion().allowedExtensions()),
+                new DocumentParser(props.ingestion().allowedExtensions(), documentConverter(props.parsing())),
                 new PiiRedactor(props.ingestion().redactPii()),
                 new ParentChildChunker(tokens, c.parentTokens(), c.childTokens(), c.childOverlapTokens()),
                 embedder, (Executor) ingestionExecutor, meters);
+    }
+
+    private static DocumentConverter documentConverter(RagProperties.Parsing cfg) {
+        return switch (cfg.provider()) {
+            case "builtin" -> null;
+            case "docling" -> new DoclingConverter(cfg.url(), cfg.timeout(), cfg.ocr());
+            default -> throw new IllegalStateException("Unknown rag.parsing.provider " + cfg.provider());
+        };
     }
 
     // ---------- query ----------

@@ -10,6 +10,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
 import io.groundedrag.domain.Chunk;
+import io.groundedrag.domain.ContextualHeader;
 import io.groundedrag.domain.DocumentRecord;
 import io.groundedrag.domain.DocumentStatus;
 import io.groundedrag.domain.ParentChunk;
@@ -76,8 +77,10 @@ public class IngestionService {
         Timer.Sample sample = Timer.start(meters);
         store.updateStatus(doc.id(), DocumentStatus.INDEXING, null);
         try {
+            // Chunks carry the name into the index, the models and citations; the document keeps the original.
+            String name = redactor.redact(doc.sourceName());
             List<ParsedSection> sections = parser.parse(doc.sourceName(), bytes).stream()
-                    .map(s -> new ParsedSection(redactor.redact(s.text()), s.page(), s.section()))
+                    .map(s -> new ParsedSection(redactor.redact(s.text()), s.page(), redactor.redact(s.section())))
                     .toList();
             List<ParentChildChunker.Piece> pieces = chunker.chunk(sections);
 
@@ -92,7 +95,7 @@ public class IngestionService {
                 parents.add(parent);
                 for (String child : piece.children()) {
                     childTexts.add(child);
-                    embedTexts.add(contextualHeader(doc.sourceName(), piece) + child);
+                    embedTexts.add(ContextualHeader.prepend(name, piece.section(), child));
                     childParent.add(parent.id());
                     childPiece.add(piece);
                 }
@@ -103,7 +106,7 @@ public class IngestionService {
             for (int i = 0; i < childTexts.size(); i++) {
                 ParentChildChunker.Piece piece = childPiece.get(i);
                 chunks.add(new Chunk(UUID.randomUUID(), doc.id(), childParent.get(i), doc.space(), i,
-                        childTexts.get(i), doc.sourceName(), piece.page(), piece.section(), vectors.get(i)));
+                        childTexts.get(i), name, piece.page(), piece.section(), vectors.get(i)));
             }
             store.saveChunks(doc.id(), parents, chunks);
             store.activate(doc.id(), embedder.modelName(), chunks.size());
@@ -116,18 +119,6 @@ public class IngestionService {
             store.updateStatus(doc.id(), DocumentStatus.FAILED, truncate(e.getMessage()));
             sample.stop(meters.timer("rag.ingest", "outcome", "failure"));
         }
-    }
-
-    /**
-     * Prepended to the text that is embedded (not to the stored text): a child chunk like
-     * "It is 30 days." becomes findable for "refund window" once it carries its section title.
-     */
-    static String contextualHeader(String sourceName, ParentChildChunker.Piece piece) {
-        StringBuilder sb = new StringBuilder(sourceName);
-        if (piece.section() != null) {
-            sb.append(" > ").append(piece.section());
-        }
-        return sb.append("\n").toString();
     }
 
     static String sha256(byte[] bytes) {

@@ -16,8 +16,10 @@ public record RagProperties(
         @DefaultValue("memory") String store,
         @DefaultValue Embedding embedding,
         @DefaultValue Generation generation,
+        @DefaultValue Parsing parsing,
         @DefaultValue Chunking chunking,
         @DefaultValue Retrieval retrieval,
+        @DefaultValue Eval eval,
         @DefaultValue Rerank rerank,
         @DefaultValue Confidence confidence,
         @DefaultValue Context context,
@@ -32,7 +34,9 @@ public record RagProperties(
             @DefaultValue("hashing") String provider,
             @DefaultValue("384") int dimensions,
             @DefaultValue("64") int batchSize,
-            @DefaultValue("") String modelName) {
+            @DefaultValue("") String modelName,
+            @DefaultValue("") String queryPrefix,
+            @DefaultValue("") String documentPrefix) {
     }
 
     /** provider: extractive (offline, no LLM) or llm (Spring AI ChatModel). */
@@ -48,10 +52,27 @@ public record RagProperties(
             @DefaultValue("false") boolean logRequests) {
     }
 
+    /**
+     * provider: builtin (PDFBox and Tika, no infrastructure) or docling (a Docling Serve instance:
+     * layout, tables, OCR). timeout covers one document, waiting in Docling's queue included.
+     */
+    public record Parsing(
+            @DefaultValue("builtin") String provider,
+            @DefaultValue("http://localhost:5001") String url,
+            @DefaultValue("PT10M") Duration timeout,
+            @DefaultValue("true") boolean ocr) {
+    }
+
     public record Chunking(
             @DefaultValue("700") int parentTokens,
             @DefaultValue("180") int childTokens,
             @DefaultValue("40") int childOverlapTokens) {
+    }
+
+    /** run: evaluate the golden set and exit. judge: also grade answers with the chat model (three calls each). */
+    public record Eval(
+            @DefaultValue("false") boolean run,
+            @DefaultValue("true") boolean judge) {
     }
 
     /** mode: hybrid, vector or keyword. Non-hybrid modes exist for ablation in the evaluation harness. */
@@ -63,11 +84,12 @@ public record RagProperties(
             @DefaultValue("0.9") double dedupJaccard) {
     }
 
-    /** provider: none or tei (HuggingFace text-embeddings-inference /rerank, e.g. bge-reranker). */
+    /** provider: none or tei (the text-embeddings-inference /rerank API, which llama.cpp also serves). */
     public record Rerank(
             @DefaultValue("none") String provider,
             @DefaultValue("http://localhost:8081") String url,
-            @DefaultValue("PT5S") Duration timeout) {
+            @DefaultValue("PT5S") Duration timeout,
+            @DefaultValue("20") int maxCandidates) {
     }
 
     /**

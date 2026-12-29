@@ -17,7 +17,7 @@ class FaithfulnessJudgeTest {
     private static ChatAnswer answer(String text) {
         return new ChatAnswer(UUID.randomUUID(), "c", text, null, "q", new ChatAnswer.Confidence(ConfidenceLevel.HIGH, 1),
                 List.of(new ChatAnswer.Source(1, UUID.randomUUID(), "product", "refunds.md", null, null, 0.9,
-                        "Annual plans can be refunded within 30 days.", true)),
+                        "Annual plans can be...", true, "Annual plans can be refunded within 30 days.")),
                 null, false, Map.of());
     }
 

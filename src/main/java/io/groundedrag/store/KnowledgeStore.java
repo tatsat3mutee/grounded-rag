@@ -50,7 +50,7 @@ public interface KnowledgeStore {
 
     List<RetrievedChunk> vectorSearch(Set<SpaceId> spaces, float[] queryEmbedding, int k);
 
-    /** Keyword (BM25 / ts_rank) search. Also reports cosine against {@code queryEmbedding}. */
+    /** Keyword (BM25) search. Also reports cosine against {@code queryEmbedding}. */
     List<RetrievedChunk> keywordSearch(Set<SpaceId> spaces, String query, float[] queryEmbedding, int k);
 
     Map<UUID, String> parentTexts(Collection<UUID> parentIds);

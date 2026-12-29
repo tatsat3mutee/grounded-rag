@@ -9,4 +9,9 @@ public record EvalCase(String id, String type, List<String> spaces, String quest
     public boolean answerable() {
         return !expectedSources.isEmpty();
     }
+
+    /** The documents cover the topic but not the question. */
+    public boolean nearMiss() {
+        return "near-miss".equals(type);
+    }
 }
