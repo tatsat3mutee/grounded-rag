@@ -14,7 +14,7 @@ import org.flywaydb.core.api.migration.Context;
  * The heading and file name on a chunk used to be stored without PII redaction. V3 puts them into the
  * keyword index, so they are redacted first, with the same rules as new uploads. In Java because those rules are (Luhn check,
  * and the setting that turns redaction off). Vectors made from the old text stay as they are until the
- * document is uploaded again.
+ * document is deleted and uploaded again (the same file alone counts as a duplicate).
  */
 public class V2_1__Redact_chunk_metadata extends BaseJavaMigration {
 

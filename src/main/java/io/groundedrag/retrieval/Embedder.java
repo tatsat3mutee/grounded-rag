@@ -41,6 +41,14 @@ public class Embedder {
         return modelName;
     }
 
+    /**
+     * What a stored vector was made with. The prefix in front of passages changes the vector as much as the
+     * model does, so it is part of it; without a prefix this is the model name alone.
+     */
+    public String documentIdentity() {
+        return documentPrefix.isBlank() ? modelName : modelName + " with prefix \"" + documentPrefix.strip() + "\"";
+    }
+
     public int dimensions() {
         return dimensions;
     }

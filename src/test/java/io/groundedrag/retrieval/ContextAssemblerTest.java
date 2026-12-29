@@ -85,4 +85,20 @@ class ContextAssemblerTest {
                     .isEqualTo("Wait five seconds [1].");
         }
     }
+
+    @Test
+    void anAbsentRegionCodeIsNoEvidence() {
+        assertThat(NoopReranker.evidenceCoverage("nw-in-9", java.util.List.of("Region code: nw-eu-1; Surcharge: 0."))).isZero();
+    }
+
+    @Test
+    void theNumberOfACodeAloneFindsItsSentence() {
+        Fixtures f = new Fixtures();
+        f.ingest("p", "errors.md", "NW-4291 means wait.");
+        String q = "What is 4291?";
+        var r = f.retriever.retrieve(q, f.embedder.embed(q), Fixtures.spaces("p"));
+        var sources = new ContextAssembler(f.store, Fixtures.TOKENS, 3000, true).assemble(r.chunks());
+        assertThat(new io.groundedrag.generation.ExtractiveAnswerGenerator().generate(q, java.util.List.of(), sources))
+                .isEqualTo("NW-4291 means wait [1].");
+    }
 }

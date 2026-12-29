@@ -16,6 +16,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -64,9 +65,18 @@ public class DoclingConverter implements DocumentConverter {
         JsonNode result;
         try {
             result = await(submit(filename, bytes, deadline), filename, deadline);
+        } catch (RestClientResponseException e) {
+            int code = e.getStatusCode().value();
+            // 404 is a task lost in a restart; 408 and 429 pass. Any other 4xx will be the same next time.
+            if (e.getStatusCode().is4xxClientError() && code != 404 && code != 408 && code != 429) {
+                String details = e.getResponseBodyAsString().strip();
+                throw new UnsupportedDocumentException("Docling rejected " + filename + " (HTTP " + code + "): "
+                        + details.substring(0, Math.min(details.length(), 300)));
+            }
+            throw unavailable(e);
         } catch (RestClientException e) {
             deadline.remaining(); // a request cut off by the deadline is a timeout, not an outage
-            throw new IllegalStateException("Docling is unavailable, upload again later: " + e.getMessage(), e);
+            throw unavailable(e);
         }
         // The task "succeeds" even when the document could not be read; the result has the real status.
         String status = result.path("status").asString("");
@@ -79,6 +89,10 @@ public class DoclingConverter implements DocumentConverter {
             throw new UnsupportedDocumentException("Docling could read only part of " + filename + ": " + firstError(result));
         }
         return new Reader(document).sections();
+    }
+
+    private static IllegalStateException unavailable(RestClientException e) {
+        return new IllegalStateException("Docling is unavailable, upload again later: " + e.getMessage(), e);
     }
 
     /** One time budget for the whole conversion: every request and pause gets at most what is left of it. */

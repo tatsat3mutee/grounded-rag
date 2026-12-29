@@ -101,4 +101,10 @@ class ParentChildChunkerTest {
                 .allMatch(p -> io.groundedrag.Fixtures.TOKENS.estimate(p) <= 30);
         assertThat(String.join(" ", parts).split("word", -1)).hasSize(81);
     }
+
+    @Test
+    void aLongCellFullOfSentencesStillFitsTheLimit() {
+        var parts = split(java.util.List.of(), "Warning. ".repeat(100));
+        assertThat(parts).hasSizeGreaterThan(2).allMatch(p -> io.groundedrag.Fixtures.TOKENS.estimate(p) <= 30);
+    }
 }

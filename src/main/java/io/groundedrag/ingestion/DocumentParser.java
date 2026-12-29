@@ -31,6 +31,8 @@ public class DocumentParser {
             "(?ms)^ {0,3}(`{3,}|~{3,})[^`\\n]*\\n.*?(?:^ {0,3}\\1[`~]*[ \\t]*$|\\z)");
     private static final Pattern MD_TABLE_RULE = Pattern.compile("\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?");
 
+    private static final Pattern MD_LIST_ITEM = Pattern.compile(" {0,3}([-*+]|\\d{1,9}[.)])\\s");
+
     private final Set<String> allowedExtensions;
     private final DocumentConverter converter;
 
@@ -135,7 +137,8 @@ public class DocumentParser {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < lines.size(); i++) {
             boolean table = lines.get(i).contains("|") && i + 1 < lines.size() && lines.get(i + 1).contains("|")
-                    && MD_TABLE_RULE.matcher(lines.get(i + 1).strip()).matches();
+                    && MD_TABLE_RULE.matcher(lines.get(i + 1).strip()).matches()
+                    && !isIndentedCode(lines, i);
             if (!table) {
                 out.append(lines.get(i)).append('\n');
                 continue;
@@ -149,6 +152,15 @@ public class DocumentParser {
             out.append('\n').append(TableText.rows(header, rows)).append("\n\n");
         }
         return out.toString();
+    }
+
+    /** Four spaces or a tab make a code block, except below a list item, whose content is indented as well. */
+    private static boolean isIndentedCode(List<String> lines, int at) {
+        int i = at;
+        while (i >= 0 && (lines.get(i).isBlank() || lines.get(i).startsWith("    ") || lines.get(i).startsWith("\t"))) {
+            i--;
+        }
+        return i < at && (i < 0 || !MD_LIST_ITEM.matcher(lines.get(i)).lookingAt());
     }
 
     private static List<String> markdownCells(String line) {

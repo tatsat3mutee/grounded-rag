@@ -56,7 +56,7 @@ class RetrievalQualityGateTest {
         assertThat(answers.factAccuracy()).as("answers containing expected fact").isGreaterThanOrEqualTo(BASELINE_FACTS);
     }
 
-    // Measured 2026-12 on 38 answerable questions: recall 1.000, MRR 0.901, grounded 1.000, facts 0.816,
+    // Measured 2026-12 on 38 answerable questions: recall 1.000, MRR 0.901, grounded 1.000, facts 0.842,
     // false abstentions 0.105 (4 of 38: worded differently
     // from the source, which word overlap cannot recognise). See docs/EVALUATION.md.
     static final double BASELINE_RECALL = 0.97;

@@ -229,4 +229,27 @@ class DoclingConverterTest {
         assertThat(converter(doc, 1, Duration.ofSeconds(10)).convert("t.pdf", new byte[] {1})).singleElement()
                 .satisfies(s -> assertThat(s.text()).endsWith("2025; Revenue EU: 10; Revenue US: 20."));
     }
+
+    @Test
+    void aRejectedFileIsNotReportedAsAnOutage() throws Exception {
+        for (int code : new int[] {413, 422, 429, 503}) {
+            var c = converter("{}", 1, Duration.ofSeconds(5));
+            server.removeContext("/v1/convert/file/async");
+            server.createContext("/v1/convert/file/async", ex -> {
+                ex.getRequestBody().readAllBytes();
+                byte[] body = "{\"detail\":\"too many pages\"}".getBytes();
+                ex.sendResponseHeaders(code, body.length);
+                ex.getResponseBody().write(body);
+                ex.close();
+            });
+            var thrown = assertThatThrownBy(() -> c.convert("big.pdf", new byte[] {1}));
+            if (code == 413 || code == 422) {
+                thrown.isInstanceOf(UnsupportedDocumentException.class).hasMessageContaining("HTTP " + code)
+                        .hasMessageContaining("too many pages");
+            } else {
+                thrown.isInstanceOf(IllegalStateException.class).hasMessageContaining("upload again later");
+            }
+            server.stop(0);
+        }
+    }
 }

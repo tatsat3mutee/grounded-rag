@@ -145,4 +145,18 @@ class DocumentParserTest {
         assertThat(parser.parse("a.csv", "Region,2024,2025\nEU,10,20\n".getBytes()).get(0).text())
                 .isEqualTo("Region: EU; 2024: 10; 2025: 20.");
     }
+
+    @Test
+    void indentedCodeIsLeftAsWrittenButATableInAListIsRead() {
+        String code = "Example:\n\n    | A | B |\n    |---|---|\n    | 1 | 2 |\n";
+        assertThat(DocumentParser.expandMarkdownTables(code)).isEqualTo(code);
+        assertThat(DocumentParser.expandMarkdownTables("1. Limits\n\n    | A | B |\n    |---|---|\n    | 1 | 2 |\n"))
+                .contains("A: 1; B: 2.");
+    }
+
+    @Test
+    void aTableWithoutRowsKeepsItsColumnNames() {
+        assertThat(DocumentParser.parseMarkdown("| Region | Hotel limit |\n|---|---|\n")).singleElement()
+                .satisfies(s -> assertThat(s.text()).isEqualTo("Region; Hotel limit."));
+    }
 }

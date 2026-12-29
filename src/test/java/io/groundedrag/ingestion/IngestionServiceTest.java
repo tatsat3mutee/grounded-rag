@@ -101,4 +101,15 @@ class IngestionServiceTest {
                 .isInstanceOf(UnsupportedDocumentException.class);
         assertThat(f.store.listDocuments(SpaceId.of("hr"))).isEmpty();
     }
+
+    @Test
+    void aChangedPassagePrefixMakesStoredVectorsStale() {
+        InMemoryKnowledgeStore store = new InMemoryKnowledgeStore();
+        new Fixtures(store, Runnable::run).ingest("hr", "leave.md", "Employees get 24 days of leave.");
+        String name = "hashing-v1";
+        var model = new io.groundedrag.retrieval.HashingEmbeddingModel(384);
+        assertThat(store.countChunksWithOtherModel(new Embedder(model, name, 384, 16, "query: ", "").documentIdentity())).isZero();
+        assertThat(store.countChunksWithOtherModel(new Embedder(model, name, 384, 16, "", "passage: ").documentIdentity()))
+                .isEqualTo(1);
+    }
 }

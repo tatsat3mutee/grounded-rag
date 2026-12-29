@@ -20,7 +20,7 @@ Profiles combine, for example `postgres,ollama,docling,rerank`.
 
 **Changing the embedding model or its dimensions needs a new database and a re-ingest.** The vector column is
 created with the configured dimension, and vectors from two models cannot be compared. The startup check
-warns about chunks embedded with another model; a wrong dimension is rejected when a document is indexed.
+warns about chunks embedded with another model or another `EMBEDDING_DOCUMENT_PREFIX`; a wrong dimension is rejected when a document is indexed.
 
 ## Upgrading from a version without BM25
 
@@ -28,7 +28,9 @@ warns about chunks embedded with another model; a wrong dimension is rejected wh
    search, and a document that an old instance activates afterwards would be missing from the new index.
 2. Start the new version. Flyway redacts stored headings and the file names on chunks (2.1), then builds the BM25 index for all stored documents (3);
    5,183 short documents took 7 seconds.
-3. If old headings or file names may contain personal data, upload those documents again: their vectors were made from the original text.
+3. If old headings or file names may contain personal data, delete those documents, then upload
+   them again: their vectors were made from the original text. Uploading alone does nothing, because an identical file
+   counts as a duplicate. Deleting removes every stored version, and the document can't be found until indexing finishes.
 4. If you set `OPENAI_BASE_URL`, it must now include `/v1`.
 
 ## Properties (`rag.*`)

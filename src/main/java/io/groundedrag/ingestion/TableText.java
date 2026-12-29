@@ -33,6 +33,10 @@ final class TableText {
                 out.add(line.matches(".*[.!?]") ? line : line + ".");
             }
         }
+        if (out.isEmpty()) { // only column names: still content, and possibly all the document has
+            List<String> names = header.stream().map(TableText::clean).filter(n -> !n.isEmpty()).toList();
+            return names.isEmpty() ? "" : String.join("; ", names) + ".";
+        }
         return String.join("\n\n", out);
     }
 

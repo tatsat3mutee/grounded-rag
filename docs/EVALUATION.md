@@ -48,7 +48,7 @@ the in-memory store and on real Postgres.
 
 | End to end | Value |
 |---|---|
-| Fact accuracy | 0.816 (31/38) |
+| Fact accuracy | 0.842 (32/38) |
 | Grounded | 1.000 |
 | False abstentions | 0.105 (4/38) |
 | Correctly declined | 1.000 (3/3) |
@@ -145,7 +145,7 @@ Everything ran locally with open models, on Postgres, on 4 CPUs without a GPU: Q
 
 | Configuration | Questions | Hybrid MRR | Fact accuracy | False abstentions | Off-topic declined | Near-miss declined |
 |---|---|---|---|---|---|---|
-| Offline CI baseline (hashing, no reranker, extractive) | 49 | 0.901 | 0.816 | 0.105 | 3/3 | 1/8 |
+| Offline CI baseline (hashing, no reranker, extractive) | 49 | 0.901 | 0.842 | 0.105 | 3/3 | 1/8 |
 | Qwen3 embeddings, no reranker, extractive | 37 (before the harder ones were added) | 1.000 | 0.853 | 0.118 | 3/3 | |
 | Qwen3 embeddings + reranker, extractive | 49 | 1.000 | 0.921 | **0.000** | 3/3 | 0/8 |
 | **Qwen3 embeddings + reranker + Llama 3.2 3B** | 49 | 1.000 | **0.921** (35/38) | **0.000** | 3/3 | **8/8** |

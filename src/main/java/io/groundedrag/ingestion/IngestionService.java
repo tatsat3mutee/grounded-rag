@@ -109,7 +109,7 @@ public class IngestionService {
                         childTexts.get(i), name, piece.page(), piece.section(), vectors.get(i)));
             }
             store.saveChunks(doc.id(), parents, chunks);
-            store.activate(doc.id(), embedder.modelName(), chunks.size());
+            store.activate(doc.id(), embedder.documentIdentity(), chunks.size());
             log.info("Indexed {} v{} in space {}: {} parents, {} chunks", doc.sourceName(), doc.version(),
                     doc.space(), parents.size(), chunks.size());
             sample.stop(meters.timer("rag.ingest", "outcome", "success"));

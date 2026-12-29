@@ -28,10 +28,10 @@ class StartupChecks {
         if (failed > 0) {
             log.warn("Marked {} ingestion(s) interrupted by the last shutdown as FAILED; re-upload to retry", failed);
         }
-        long stale = store.countChunksWithOtherModel(embedder.modelName());
+        long stale = store.countChunksWithOtherModel(embedder.documentIdentity());
         if (stale > 0) {
             log.warn("{} active chunks were embedded with a different model than '{}'. Their vectors are not "
-                    + "comparable with new queries: re-ingest those documents.", stale, embedder.modelName());
+                    + "comparable with new queries: delete those documents and upload them again.", stale, embedder.documentIdentity());
         }
     }
 }

@@ -162,7 +162,7 @@ near-misses, where the right document exists but doesn't hold the answer.
 |---|---|---|
 | Models | hashing embedding, extractive answers | Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, Llama 3.2 3B |
 | Hybrid recall@6 / MRR | 1.000 / 0.901 | 1.000 / 1.000 |
-| Answers containing the expected fact | 31 / 38 | **35 / 38** |
+| Answers containing the expected fact | 32 / 38 | **35 / 38** |
 | Answerable questions wrongly declined | 4 / 38 | **0 / 38** |
 | Off-topic questions declined | 3 / 3 | 3 / 3 |
 | Near-miss questions refused | 1 / 8 | **8 / 8** |
@@ -192,7 +192,7 @@ other. Method, the 46k-chunk run, and the iterative-scan evidence: [docs/PERFORM
 
 ## Quality gates
 
-`./mvnw verify` (CI on every push) runs 189 tests and fails the build on any of these:
+`./mvnw verify` (CI on every push) runs 196 tests and fails the build on any of these:
 
 - **Architecture rules (ArchUnit):** domain packages carry no Spring web or security types, only
   the store touches JDBC, and there are no package cycles.

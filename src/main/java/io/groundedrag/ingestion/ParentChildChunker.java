@@ -129,7 +129,7 @@ public class ParentChildChunker {
 
     private void splitWords(String s, List<String> out) {
         StringBuilder buf = new StringBuilder();
-        for (String word : s.split(" ")) {
+        for (String word : s.split("[ \u00A0]")) {
             if (buf.length() > 0 && tokens.estimate(buf + " " + word) > childTokens) {
                 out.add(buf.toString());
                 buf.setLength(0);

@@ -35,7 +35,9 @@ public class ExtractiveAnswerGenerator implements AnswerGenerator {
                     continue;
                 }
                 // Identifiers and figures ("NW-4291", "2026") are far more specific than words.
-                double hits = q.stream().filter(t -> terms.contains(t) || TextAnalyzer.mentions(sentence, t))
+                List<String> parts = TextAnalyzer.searchTerms(sentence); // "4291" also finds "NW-4291"
+                double hits = q.stream()
+                        .filter(t -> terms.contains(t) || parts.contains(t) || TextAnalyzer.mentions(sentence, t))
                         .mapToDouble(t -> t.chars().anyMatch(Character::isDigit) ? 3 : 1).sum();
                 // Rank-weighted overlap: earlier sources are more relevant.
                 double score = hits / Math.sqrt(terms.size()) / (1 + 0.15 * (s.number() - 1));
