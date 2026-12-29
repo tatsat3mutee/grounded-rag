@@ -50,7 +50,7 @@ the in-memory store and on real Postgres.
 |---|---|
 | Fact accuracy | 0.816 (31/38) |
 | Grounded | 1.000 |
-| False abstentions | 0.132 (5/38: h05, h16, p04, p06, t04) |
+| False abstentions | 0.105 (4/38) |
 | Correctly declined | 1.000 (3/3) |
 | Near-miss declined | 0.125 (1/8) |
 
@@ -115,7 +115,7 @@ with real user questions from traces, especially thumbs-down ones, before tuning
 | Recall@6 | ≥ 0.97 |
 | MRR | ≥ 0.85 |
 | Correctly declined | = 1.0 |
-| False abstentions | ≤ 0.14 |
+| False abstentions | ≤ 0.12 |
 | Grounded | ≥ 0.95 |
 | Fact accuracy | ≥ 0.75 |
 
@@ -145,10 +145,10 @@ Everything ran locally with open models, on Postgres, on 4 CPUs without a GPU: Q
 
 | Configuration | Questions | Hybrid MRR | Fact accuracy | False abstentions | Off-topic declined | Near-miss declined |
 |---|---|---|---|---|---|---|
-| Offline CI baseline (hashing, no reranker, extractive) | 49 | 0.901 | 0.816 | 0.132 | 3/3 | 1/8 |
+| Offline CI baseline (hashing, no reranker, extractive) | 49 | 0.901 | 0.816 | 0.105 | 3/3 | 1/8 |
 | Qwen3 embeddings, no reranker, extractive | 37 (before the harder ones were added) | 1.000 | 0.853 | 0.118 | 3/3 | |
 | Qwen3 embeddings + reranker, extractive | 49 | 1.000 | 0.921 | **0.000** | 3/3 | 0/8 |
-| **Qwen3 embeddings + reranker + Llama 3.2 3B** | 49 | 1.000 | **0.947** | **0.000** | 3/3 | **8/8** |
+| **Qwen3 embeddings + reranker + Llama 3.2 3B** | 49 | 1.000 | **0.921** (35/38) | **0.000** | 3/3 | **8/8** |
 
 What each part buys:
 - **The reranker removes the false abstentions.** Its score can tell a paraphrase from an off-topic question,
@@ -163,7 +163,8 @@ reranker is nearly all of the retrieval time. A GPU is the fix; without one, low
 How far to trust it:
 - **Retrieval on this set is saturated.** With real embeddings every mode is at or near 1.0 on nine short documents, so it
   can no longer rank two good configurations. SciFact below does that for the keyword leg.
-- **Fact accuracy is a string match.** One of the two misses is right but worded differently ("not eligible
+- **Fact accuracy is a string match.** The same setup gave 35, 36 and 35 of 38 in three runs, so read it as about 93%. One of
+  the two stable misses is right but worded differently ("not eligible
   for refunds" instead of "not refunded"). The other says that customer data can't go on a laptop, but for the wrong
   reason: a 3B model's limit. A larger LLM is a configuration change.
 - **The model-graded scores were not run.** A 3B model grading itself says little. Set a stronger

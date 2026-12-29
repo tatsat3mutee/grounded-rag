@@ -54,7 +54,7 @@ test or a measured number, so you can back it up live.
   verified answers, abstention without an LLM call, and zero-downtime document re-indexing.
 - Replaced Postgres full-text ranking with a BM25 inverted index in SQL: nDCG@10 from 0.44 to 0.85
   on SciFact (5,183 documents), at 4.7 ms median.
-- Cut wrongly declined questions from 5/38 to 0/38 with a cross-encoder, and enforced quality with a
+- Cut wrongly declined questions from 4/38 to 0/38 with a cross-encoder, and enforced quality with a
   golden-set gate, contract tests on real Postgres and 93% line coverage.
 
 ## 2. One question, step by step
@@ -275,7 +275,7 @@ are never used for confidence. I measured raw cosine as a confidence signal and 
 off-topic question outscored 15 answerable ones. Without a reranker I use evidence coverage, the
 share of query terms (identifiers weighted double) present in the top evidence. With a
 cross-encoder I use its calibrated score. If confidence is NONE, the service declines and never
-calls the LLM. Offline, 3/3 off-topic questions are declined and 5/38 answerable ones
+calls the LLM. Offline, 3/3 off-topic questions are declined and 4/38 answerable ones
 wrongly declined, all worded differently from the source. With a cross-encoder that drops to 0/38. (ADR 0005)
 
 ### What if the document is right but the answer isn't in it?
@@ -315,7 +315,7 @@ a starting point to re-check on real traffic.
 ### How did you test the LLM part, given that it isn't deterministic?
 Three levels. Unit tests use a scripted `ChatModel`, so the pipeline is deterministic. CI gates retrieval and
 abstention with offline models. The full evaluation runs with real models on demand, and I compare
-rates, not exact texts. Between two identical-model runs, facts were 35/38 and 36/38, which shows the noise.
+rates, not exact texts. Three runs with the same models gave 35, 36 and 35 of 38 facts, which shows the noise.
 
 ## 7. Data, consistency and concurrency questions
 
@@ -518,6 +518,14 @@ removed all 40 candidates the index produced. (docs/PERFORMANCE.md)
 
 Later I replaced the keyword ranking with a BM25 index, which brought p50 to 8.6 ms (see story 1).
 
+### Story 6: A deadlock found in review
+- **Situation:** Activating a document locked its rows and then the space's row. Deleting locked them in the
+  opposite order. Every test passed, because none ran both at once.
+- **What I did:** Made both lock the space first. The test holds the space's lock, starts an activation, and checks with
+  `FOR UPDATE NOWAIT` that the waiting activation holds no document rows. No sleeping and hoping for a race.
+- **Result:** The test fails on the old order and passes on the new one.
+- **Lesson:** Lock in one fixed order everywhere, and test the order itself, not the collision.
+
 ## 12. Weak spots, and how to answer them
 
 Raise one or two of these yourself. It shows judgement.
@@ -548,11 +556,11 @@ is proven better than BM25 alone.
 - **Chunk sizes:** parents 700 tokens, children 180, overlap 40.
 - **Evaluation set:** 49 golden questions, 9 documents, 2 spaces.
 - **Keyword ranking on SciFact (5,183 documents):** nDCG@10 0.44 with `ts_rank_cd` → 0.85 with BM25, 4.7 ms p50.
-- **Offline results:** hybrid recall@6 1.0 and MRR 0.90; 3/3 off-topic declined; 5/38 false
+- **Offline results:** hybrid recall@6 1.0 and MRR 0.90; 3/3 off-topic declined; 4/38 false
   abstentions, all worded differently from the source.
-- **Full local stack (Qwen3 embeddings and reranker, Llama 3.2 3B, 4 CPUs):** MRR 1.0; 94.7% of expected facts;
+- **Full local stack (Qwen3 embeddings and reranker, Llama 3.2 3B, 4 CPUs):** MRR 1.0; 35/38 expected facts;
   0 false abstentions; 3/3 off-topic and 8/8 near-miss questions refused; about 9 s per answer without a GPU.
-- **Tests:** 157, plus 3 against a live Docling, across unit, contract (in-memory and Postgres), API (including JWT and
+- **Tests:** 168, plus 3 against a live Docling, across unit, contract (in-memory and Postgres), API (including JWT and
   rate limits), architecture rules, socket-level streaming and the evaluation gate. Line coverage
   is about 93%.
 - **Latency (offline models, about 9k chunks, Postgres, JDK 25):** retrieval 8.6 ms p50 and 16 ms
@@ -602,7 +610,7 @@ document, no answer: it refuses). Then ask the refund question and follow up wit
 4. Prepare stories 1 and 3. They show measurement and honesty.
 5. Read ADRs 2, 5, 6 and 13: database, confidence, versioning, BM25.
 6. Run the demo once from start to finish.
-7. Know three numbers: **0.44 → 0.85** (BM25), **5 → 0 of 38** (reranker), **8 of 8** (near-miss refusals).
+7. Know three numbers: **0.44 → 0.85** (BM25), **4 → 0 of 38** (reranker), **8 of 8** (near-miss refusals).
 
 **Questions to ask them:** How do you measure answer quality today? How do you handle documents that change? Who may see what,
 and where is that enforced?

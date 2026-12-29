@@ -40,7 +40,10 @@ public class NoopReranker implements Reranker {
             return 0;
         }
         Set<String> available = new HashSet<>();
-        evidence.forEach(e -> available.addAll(TextAnalyzer.terms(e)));
+        evidence.forEach(e -> {
+            available.addAll(TextAnalyzer.terms(e));
+            available.addAll(TextAnalyzer.searchTerms(e)); // as the keyword index: "parental-leave" also covers "parental"
+        });
         double total = 0;
         double found = 0;
         for (String t : terms) {

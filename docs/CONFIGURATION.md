@@ -22,6 +22,15 @@ Profiles combine, for example `postgres,ollama,docling,rerank`.
 created with the configured dimension, and vectors from two models cannot be compared. The startup check
 warns about chunks embedded with another model; a wrong dimension is rejected when a document is indexed.
 
+## Upgrading from a version without BM25
+
+1. **Stop every running instance first.** This is not a rolling upgrade: migration V3 removes the column old instances
+   search, and a document that an old instance activates afterwards would be missing from the new index.
+2. Start the new version. Flyway redacts stored headings (2.1), then builds the BM25 index for all stored documents (3);
+   5,183 short documents took 7 seconds.
+3. If old headings may contain personal data, upload those documents again: their vectors were made from the original heading.
+4. If you set `OPENAI_BASE_URL`, it must now include `/v1`.
+
 ## Properties (`rag.*`)
 
 | Property | Default | Effect |

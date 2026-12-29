@@ -15,7 +15,7 @@ parent links at split time and then never storing or using them.
   Siblings of a parent that is already included are skipped.
 - **Searched text:** each child is embedded, keyword-indexed and reranked with a contextual header
   (`source > section`). The keyword index and the reranker first saw only the bare text, which lost
-  every question whose key term appears only in a heading.
+  every question whose key term appears only in a heading. The heading is also sent to the model, in front of the passage.
 
 ## Consequences
 - `parent_chunks` is a real table with a foreign key, and the expansion path is covered by tests.

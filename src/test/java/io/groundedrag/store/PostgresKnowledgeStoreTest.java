@@ -85,4 +85,34 @@ class PostgresKnowledgeStoreTest extends KnowledgeStoreContract {
             org.assertj.core.api.Assertions.assertThat(hybrid.mrr()).as("hybrid MRR").isGreaterThanOrEqualTo(0.85);
         }
     }
+
+    @Autowired
+    javax.sql.DataSource dataSource;
+
+    /** Deletion locks the space first. If activation held document rows while waiting for it, the two could deadlock. */
+    @org.junit.jupiter.api.Test
+    void activationHoldsNoDocumentRowsWhileItWaitsForTheSpace() throws Exception {
+        var f = new io.groundedrag.Fixtures(store, Runnable::run);
+        f.ingest("locks", "a.md", "# A\nFirst version.");
+        var next = store.createDocument(new io.groundedrag.domain.SpaceId("locks"), "a.md", "0".repeat(64), "text/markdown");
+        try (var deleting = dataSource.getConnection(); var sql = deleting.createStatement()) {
+            deleting.setAutoCommit(false);
+            sql.execute("UPDATE corpus_versions SET version = version WHERE space_id = 'locks'");
+            var activation = java.util.concurrent.CompletableFuture.runAsync(() -> store.activate(next.id(), "m", 0));
+            for (int i = 0; i < 100; i++) {
+                try (var waiting = sql.executeQuery("SELECT count(*) FROM pg_locks WHERE NOT granted")) {
+                    waiting.next();
+                    if (waiting.getInt(1) > 0) {
+                        break;
+                    }
+                }
+                Thread.sleep(50);
+            }
+            org.assertj.core.api.Assertions.assertThat(activation).isNotDone();
+            // NOWAIT fails at once if the activation holds one of them.
+            sql.execute("SELECT id FROM documents WHERE space_id = 'locks' FOR UPDATE NOWAIT");
+            deleting.rollback();
+            activation.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
 }

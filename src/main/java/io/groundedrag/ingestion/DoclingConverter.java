@@ -15,8 +15,6 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -34,22 +32,19 @@ import tools.jackson.databind.JsonNode;
  */
 public class DoclingConverter implements DocumentConverter {
 
-    private static final Logger log = LoggerFactory.getLogger(DoclingConverter.class);
     private static final Set<String> EXTENSIONS = Set.of("pdf", "docx", "pptx", "xlsx", "html", "htm",
             "png", "jpg", "jpeg", "tif", "tiff", "webp");
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(60);
     private static final long MAX_POLL_MILLIS = 2_000;
 
-    private final RestClient http;
+    private final String baseUrl;
     private final Duration timeout;
     private final boolean ocr;
 
     /** @param timeout for the whole conversion of one document, queueing in Docling included */
     public DoclingConverter(String baseUrl, Duration timeout, boolean ocr) {
-        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
-        rf.setConnectTimeout(Duration.ofSeconds(5));
-        rf.setReadTimeout(HTTP_TIMEOUT);
-        this.http = RestClient.builder().baseUrl(baseUrl).requestFactory(rf).build();
+        this.baseUrl = baseUrl;
         this.timeout = timeout;
         this.ocr = ocr;
     }
@@ -61,10 +56,12 @@ public class DoclingConverter implements DocumentConverter {
 
     @Override
     public List<ParsedSection> convert(String filename, byte[] bytes) {
+        Deadline deadline = new Deadline(filename, timeout);
         JsonNode result;
         try {
-            result = await(submit(filename, bytes), filename);
+            result = await(submit(filename, bytes, deadline), filename, deadline);
         } catch (RestClientException e) {
+            deadline.remaining(); // a request cut off by the deadline is a timeout, not an outage
             throw new IllegalStateException("Docling is unavailable, upload again later: " + e.getMessage(), e);
         }
         // The task "succeeds" even when the document could not be read; the result has the real status.
@@ -74,12 +71,42 @@ public class DoclingConverter implements DocumentConverter {
             throw new UnsupportedDocumentException("Docling could not read " + filename + ": " + firstError(result));
         }
         if (status.equals("partial_success")) {
-            log.warn("Docling converted {} only partly: {}", filename, firstError(result));
+            // Activating it would retire a complete older version, and the duplicate check would block a retry.
+            throw new UnsupportedDocumentException("Docling could read only part of " + filename + ": " + firstError(result));
         }
         return new Reader(document).sections();
     }
 
-    private String submit(String filename, byte[] bytes) {
+    /** One time budget for the whole conversion: every request and pause gets at most what is left of it. */
+    private record Deadline(String filename, Duration timeout, long end) {
+
+        Deadline(String filename, Duration timeout) {
+            this(filename, timeout, System.nanoTime() + timeout.toNanos());
+        }
+
+        Duration remaining() {
+            long left = end - System.nanoTime();
+            if (left < 1_000_000) {
+                throw new IllegalStateException("Docling did not finish " + filename + " within " + timeout
+                        + " (rag.parsing.timeout)");
+            }
+            return Duration.ofNanos(left);
+        }
+    }
+
+    private RestClient http(Deadline deadline) {
+        Duration left = deadline.remaining();
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(min(CONNECT_TIMEOUT, left));
+        rf.setReadTimeout(min(HTTP_TIMEOUT, left));
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(rf).build();
+    }
+
+    private static Duration min(Duration a, Duration b) {
+        return a.compareTo(b) <= 0 ? a : b;
+    }
+
+    private String submit(String filename, byte[] bytes, Deadline deadline) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
         form.add("files", new ByteArrayResource(bytes) {
             @Override
@@ -91,27 +118,24 @@ public class DoclingConverter implements DocumentConverter {
         form.add("image_export_mode", "placeholder");
         form.add("table_mode", "accurate");
         form.add("do_ocr", String.valueOf(ocr));
-        JsonNode task = http.post().uri("/v1/convert/file/async").contentType(MediaType.MULTIPART_FORM_DATA)
+        JsonNode task = http(deadline).post().uri("/v1/convert/file/async").contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(form).retrieve().body(JsonNode.class);
         return task.path("task_id").asString();
     }
 
-    private JsonNode await(String taskId, String filename) {
-        long deadline = System.nanoTime() + timeout.toNanos();
+    private JsonNode await(String taskId, String filename, Deadline deadline) {
         // The server may ignore ?wait= and answer at once, so the pause between polls is ours.
-        for (long pause = 200; System.nanoTime() < deadline; pause = Math.min(pause * 2, MAX_POLL_MILLIS)) {
-            JsonNode task = http.get().uri("/v1/status/poll/{id}", taskId).retrieve().body(JsonNode.class);
+        for (long pause = 200; ; pause = Math.min(pause * 2, MAX_POLL_MILLIS)) {
+            JsonNode task = http(deadline).get().uri("/v1/status/poll/{id}", taskId).retrieve().body(JsonNode.class);
             switch (task.path("task_status").asString("")) {
                 case "success" -> {
-                    return http.get().uri("/v1/result/{id}", taskId).retrieve().body(JsonNode.class);
+                    return http(deadline).get().uri("/v1/result/{id}", taskId).retrieve().body(JsonNode.class);
                 }
                 case "failure" -> throw new UnsupportedDocumentException("Docling could not convert " + filename
                         + ": " + task.path("error_message").asString("unknown error"));
-                default -> sleep(pause);
+                default -> sleep(Math.min(pause, deadline.remaining().toMillis()));
             }
         }
-        throw new IllegalStateException("Docling did not finish " + filename + " within " + timeout
-                + " (rag.parsing.timeout)");
     }
 
     private static void sleep(long millis) {
@@ -169,9 +193,19 @@ public class DoclingConverter implements DocumentConverter {
                     add(node, table(node.path("data").path("grid")));
                     return; // its children are the captions and cells already written
                 }
+                case "inline" -> { // one paragraph cut into runs by its formatting; the runs carry their own spaces
+                    add(resolve(node.path("children").path(0)), runs(node));
+                    return;
+                }
                 default -> add(node, node.path("text").asString(""));
             }
             visitAll(node.path("children"));
+        }
+
+        private String runs(JsonNode node) {
+            StringBuilder sb = new StringBuilder(node.path("text").asString(""));
+            node.path("children").forEach(c -> sb.append(runs(resolve(c))));
+            return sb.toString();
         }
 
         private void heading(JsonNode node, int level) {
@@ -200,18 +234,27 @@ public class DoclingConverter implements DocumentConverter {
             }
         }
 
-        /** Merged cells are repeated in the grid, so stacked header rows combine per column. */
+        /**
+         * Merged cells are repeated in the grid, so stacked header rows combine per column. A blank cell,
+         * such as an empty corner, says nothing about whether its row is a header.
+         */
         private static String table(JsonNode grid) {
             Map<Integer, Set<String>> names = new TreeMap<>();
             List<List<String>> rows = new ArrayList<>();
             for (JsonNode row : grid) {
-                boolean header = rows.isEmpty() && !row.isEmpty();
+                boolean marked = false;
+                boolean unmarked = false;
                 List<String> cells = new ArrayList<>();
                 for (JsonNode cell : row) {
-                    header &= cell.path("column_header").asBoolean(false);
-                    cells.add(cell.path("text").asString(""));
+                    String value = cell.path("text").asString("");
+                    if (!value.isBlank()) {
+                        boolean header = cell.path("column_header").asBoolean(false);
+                        marked |= header;
+                        unmarked |= !header;
+                    }
+                    cells.add(value);
                 }
-                if (!header) {
+                if (!rows.isEmpty() || !marked || unmarked) {
                     rows.add(cells);
                     continue;
                 }

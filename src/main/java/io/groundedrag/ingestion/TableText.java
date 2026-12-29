@@ -40,12 +40,12 @@ final class TableText {
         return cell == null ? "" : cell.replaceAll("\\s+", " ").strip();
     }
 
-    /** RFC 4180 CSV; the delimiter is whichever of comma, semicolon and tab the first line uses most. */
-    static List<List<String>> parseCsv(String text) {
-        String firstLine = text.lines().findFirst().orElse("");
+    /** RFC 4180 CSV; the delimiter is whichever of comma, semicolon and tab the first record uses most. */
+    static List<List<String>> parseCsv(String csv) {
+        String text = csv.startsWith("\uFEFF") ? csv.substring(1) : csv;
         char delimiter = ',';
         for (char c : new char[] {';', '\t'}) {
-            if (count(firstLine, c) > count(firstLine, delimiter)) {
+            if (countInFirstRecord(text, c) > countInFirstRecord(text, delimiter)) {
                 delimiter = c;
             }
         }
@@ -85,7 +85,18 @@ final class TableText {
         return rows;
     }
 
-    private static long count(String s, char c) {
-        return s.chars().filter(x -> x == c).count();
+    /** Quoted cells may contain delimiters and line breaks; neither counts. */
+    private static int countInFirstRecord(String s, char delimiter) {
+        int count = 0;
+        boolean quoted = false;
+        for (int i = 0; i < s.length() && (quoted || s.charAt(i) != '\n'); i++) {
+            char c = s.charAt(i);
+            if (c == '"') {
+                quoted = !quoted;
+            } else if (c == delimiter && !quoted) {
+                count++;
+            }
+        }
+        return count;
     }
 }

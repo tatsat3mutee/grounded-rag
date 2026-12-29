@@ -137,13 +137,15 @@ public class JdbcKnowledgeStore implements KnowledgeStore {
     @Override
     public void activate(UUID documentId, String embeddingModel, int chunkCount) {
         tx.executeWithoutResult(status -> {
+            String space = jdbc.queryForObject("SELECT space_id FROM documents WHERE id = ?", String.class, documentId);
+            // The space's row first, then document rows, as in deleteDocument: the opposite order can deadlock.
+            // It also makes activations and deletions in one space update its statistics in turn.
+            bumpCorpusVersion(new SpaceId(space));
             DocumentRecord doc = jdbc.queryForObject("SELECT * FROM documents WHERE id = ? FOR UPDATE", DOC, documentId);
             List<UUID> previous = jdbc.queryForList("""
                     SELECT id FROM documents
                     WHERE space_id = ? AND source_name = ? AND status = 'ACTIVE' AND id <> ? FOR UPDATE""",
                     UUID.class, doc.space().value(), doc.sourceName(), documentId);
-            // First, so that concurrent activations and deletions in one space update its statistics in turn.
-            bumpCorpusVersion(doc.space());
             for (UUID old : previous) {
                 adjustStatistics(doc.space(), old, -1);
                 jdbc.update("DELETE FROM chunks WHERE document_id = ?", old);

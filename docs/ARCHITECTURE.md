@@ -58,7 +58,7 @@ Key properties:
 - **No partial documents are ever visible.** Chunks are written with `active = false` and become searchable inside the same transaction that retires the previous version. A partial unique index (`documents_one_active`) makes "two active versions" impossible at the database level.
 - **Back-pressure.** The worker pool has a bounded queue, so overload returns `503` rather than holding uploads in memory.
 - **Crash recovery.** On startup, versions stuck in QUEUED or INDEXING are marked FAILED and their chunks are removed.
-- **Document understanding.** With the `docling` profile, PDF, Office files and images go to Docling Serve, which returns the reading order, headings, tables and OCR text. Without it, PDFBox and Tika read the text layer. If Docling is down, the version is marked FAILED; it never silently falls back to a poorer parse ([ADR 14](adr/0014-docling-parsing.md)).
+- **Document understanding.** With the `docling` profile, PDF, Office files and images go to Docling Serve, which returns the reading order, headings, tables and OCR text. Without it, PDFBox and Tika read the text layer. If Docling is down or reads only part of a file, the version is marked FAILED; it never silently falls back to a poorer parse ([ADR 14](adr/0014-docling-parsing.md)).
 - **Tables become sentences.** Every row is written out with its column names (`Region code: nw-in-1; Location: Mumbai; ...`), so a row still makes sense after chunking. This covers Docling tables, Markdown tables and CSV.
 - **Contextual headers.** The embedded, keyword-indexed and reranked text is `source > section` plus the child text, while the stored text stays clean. A chunk like "It is 30 days." becomes findable for "refund window".
 

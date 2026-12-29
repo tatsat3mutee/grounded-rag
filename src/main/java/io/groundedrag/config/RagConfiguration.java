@@ -38,6 +38,7 @@ import io.groundedrag.retrieval.TeiReranker;
 import io.groundedrag.store.InMemoryKnowledgeStore;
 import io.groundedrag.store.JdbcKnowledgeStore;
 import io.groundedrag.store.KnowledgeStore;
+import io.groundedrag.store.V2_1__Redact_stored_headings;
 import io.groundedrag.springai.GroundedDocumentRetriever;
 import io.groundedrag.springai.StandaloneQueryTransformer;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -99,6 +100,12 @@ public class RagConfiguration {
         @Bean
         TraceStore jdbcTraceStore(JdbcTemplate jdbc, JsonMapper json) {
             return new JdbcTraceStore(jdbc, json);
+        }
+
+        /** Runs before V3 on databases that already hold documents. */
+        @Bean
+        V2_1__Redact_stored_headings redactStoredHeadings(RagProperties props) {
+            return new V2_1__Redact_stored_headings(new PiiRedactor(props.ingestion().redactPii())::redact);
         }
 
         /** Conversations survive restarts and are shared by replicas; table from Flyway V2. */

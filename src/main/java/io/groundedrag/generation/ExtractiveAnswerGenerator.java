@@ -39,7 +39,7 @@ public class ExtractiveAnswerGenerator implements AnswerGenerator {
                 // Rank-weighted overlap: earlier sources are more relevant.
                 double score = hits / Math.sqrt(terms.size()) / (1 + 0.15 * (s.number() - 1));
                 if (hits > 0) {
-                    candidates.add(new Candidate(sentence.strip(), s.number(), score, order++));
+                    candidates.add(new Candidate(sentence.strip().replaceAll("\\s+", " "), s.number(), score, order++));
                 }
             }
         }

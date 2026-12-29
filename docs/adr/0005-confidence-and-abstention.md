@@ -25,7 +25,7 @@ obvious candidates on the golden set:
     a fabricated answer.
 
 ## Consequences
-- **Measured offline:** 3 of 3 off-topic questions declined, and 5 of 38 answerable questions
+- **Measured offline:** 3 of 3 off-topic questions declined, and 4 of 38 answerable questions
   wrongly declined, all worded differently from their source.
 - **Measured with Qwen3-Reranker:** 3 of 3 off-topic declined and 0 of 38 wrongly declined.
 - **What this policy can't catch:** a near-miss question, where the passage is about the right subject but

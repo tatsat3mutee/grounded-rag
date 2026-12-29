@@ -38,4 +38,6 @@ and activation updates it in the same transaction as the version swap.
 - No top-k pruning: a query still scores every chunk that contains one of its terms. When that
   dominates, replace the method behind `KnowledgeStore.keywordSearch` with pg_textsearch.
 - The retrieval quality gate now runs on real Postgres too, so the two stores can't drift apart again.
-- Migration V3 builds the index for documents that are already stored.
+- Migration V3 builds the index for documents that are already stored. It needs a stop of all instances, not a
+  rolling upgrade (docs/CONFIGURATION.md): a staged migration would keep two keyword indexes in step for one release,
+  which is not worth it for a service without live deployments.

@@ -126,4 +126,45 @@ class DoclingConverterTest {
         assertThat(upload.get()).isNull();
         assertThat(parser.parse("scanned.pdf", new byte[] {1}).get(0).text()).contains("27 months");
     }
+
+    /** Recorded from a paragraph with a bold and an italic run, and a table whose corner cell is empty. */
+    @Test
+    void formattedRunsStayOneParagraph() throws Exception {
+        var sections = converter(recorded("inline.json"), 1, Duration.ofSeconds(10)).convert("i.docx", new byte[] {1});
+        assertThat(sections.get(0).text()).startsWith("The limit is 350 USD per night.\n\n")
+                .contains("Gold; Berlin: 240; Tokyo: 350.");
+    }
+
+    @Test
+    void aBlankCornerThatIsNotMarkedAsHeaderDoesNotHideTheHeaderRow() throws Exception {
+        String doc = recorded("inline.json");
+        String unmarked = doc.replaceAll("(\"text\": \"\", \"column_header\": )true", "$1false");
+        assertThat(unmarked).isNotEqualTo(doc);
+        var sections = converter(unmarked, 1, Duration.ofSeconds(10)).convert("i.docx", new byte[] {1});
+        assertThat(sections.get(0).text()).contains("Gold; Berlin: 240; Tokyo: 350.");
+    }
+
+    @Test
+    void aPartialConversionIsRejectedSoTheOldVersionKeepsServing() throws Exception {
+        var c = converter(recorded("travel.json").replaceFirst("\"status\":\\s*\"success\"", "\"status\":\"partial_success\""),
+                1, Duration.ofSeconds(10));
+        assertThatThrownBy(() -> c.convert("half.pdf", new byte[] {1}))
+                .isInstanceOf(UnsupportedDocumentException.class).hasMessageContaining("only part of half.pdf");
+    }
+
+    @Test
+    void aStalledRequestCannotOutliveTheTimeout() throws Exception {
+        var c = converter("{}", 1, Duration.ofSeconds(1));
+        server.removeContext("/v1/status/poll/t1");
+        server.createContext("/v1/status/poll/t1", ex -> {
+            try {
+                Thread.sleep(6_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> c.convert("slow.pdf", new byte[] {1})).hasMessageContaining("did not finish");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
+    }
 }

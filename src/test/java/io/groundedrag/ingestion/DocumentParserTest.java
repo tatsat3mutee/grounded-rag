@@ -102,4 +102,39 @@ class DocumentParserTest {
             return out.toByteArray();
         }
     }
+
+    @Test
+    void codeBlocksAreLeftAsWritten() {
+        String md = """
+                # Format
+                ```text
+                # not a heading
+                | A | B |
+                |---|---|
+                | 1 | 2 |
+                ```
+                | C | D |
+                |---|---|
+                | 3 | 4 |
+                """;
+        var sections = DocumentParser.parseMarkdown(md);
+        assertThat(sections).singleElement().satisfies(s -> {
+            assertThat(s.section()).isEqualTo("Format");
+            assertThat(s.text()).contains("# not a heading\n| A | B |\n|---|---|\n| 1 | 2 |\n```").contains("C: 3; D: 4.");
+        });
+    }
+
+    @Test
+    void anExcelByteOrderMarkIsNotPartOfTheFirstCell() {
+        var rows = TableText.parseCsv("\uFEFF\"Plan, monthly\",Price\nTeam,99\n");
+        assertThat(rows).containsExactly(java.util.List.of("Plan, monthly", "Price"), java.util.List.of("Team", "99"));
+        assertThat(DocumentParser.parseMarkdown(DocumentParser.text("\uFEFF# Title\nBody.".getBytes(java.nio.charset.StandardCharsets.UTF_8))))
+                .singleElement().satisfies(s -> assertThat(s.section()).isEqualTo("Title"));
+    }
+
+    @Test
+    void theDelimiterIsCountedOutsideQuotes() {
+        assertThat(TableText.parseCsv("\"Label; first;\nsecond \"\"x;y\"\"\",Value\nA,1\n"))
+                .containsExactly(java.util.List.of("Label; first;\nsecond \"x;y\"", "Value"), java.util.List.of("A", "1"));
+    }
 }

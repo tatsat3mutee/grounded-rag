@@ -2,6 +2,8 @@
 # docker compose --profile ollama up     -> + local LLM and embeddings (set APP_PROFILES=postgres,ollama)
 # docker compose --profile rerank up     -> + cross-encoder reranker (add ",rerank" to APP_PROFILES)
 # docker compose --profile docling up    -> + document understanding: layout, tables, OCR (add ",docling")
+# Only the app is reachable from other machines. The services behind it have no authentication (or a
+# default password), so their ports are open to this machine alone.
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -9,7 +11,7 @@ services:
       POSTGRES_DB: groundedrag
       POSTGRES_USER: groundedrag
       POSTGRES_PASSWORD: groundedrag
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U groundedrag"]
@@ -32,6 +34,7 @@ services:
       EMBEDDING_MODEL:
       EMBEDDING_DIMENSIONS:
       EMBEDDING_QUERY_PREFIX:
+      EMBEDDING_DOCUMENT_PREFIX:
       RERANK_MAX_CANDIDATES:
       RERANK_TIMEOUT:
       OLLAMA_BASE_URL: http://ollama:11434
@@ -44,7 +47,7 @@ services:
   ollama:
     profiles: [ollama]
     image: ollama/ollama:0.12.6
-    ports: ["11434:11434"]
+    ports: ["127.0.0.1:11434:11434"]
     volumes: [ollama:/root/.ollama]
 
   reranker:
@@ -57,13 +60,13 @@ services:
     command: -hf ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF --rerank --pooling rank --embeddings -c 16384 -b 4096 -ub 4096 -np 4
     environment:
       LLAMA_CACHE: /models
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]
     volumes: [models:/models]
 
   docling:
     profiles: [docling]
     image: ghcr.io/docling-project/docling-serve-cpu:v1.43.0
-    ports: ["5001:5001"]
+    ports: ["127.0.0.1:5001:5001"]
 
 volumes:
   pgdata:

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,6 +26,9 @@ public class DocumentParser {
 
     private static final Pattern MD_HEADING = Pattern.compile("(?m)^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
 
+    /** A fenced code block, up to its closing fence or the end of the text. */
+    private static final Pattern MD_FENCE = Pattern.compile(
+            "(?ms)^ {0,3}(`{3,}|~{3,})[^`\\n]*\\n.*?(?:^ {0,3}\\1[`~]*[ \\t]*$|\\z)");
     private static final Pattern MD_TABLE_RULE = Pattern.compile("\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?");
 
     private final Set<String> allowedExtensions;
@@ -59,9 +63,9 @@ public class DocumentParser {
         boolean converted = converter != null && converter.supports(ext);
         List<ParsedSection> sections = converted ? converter.convert(filename, bytes) : switch (ext) {
             case "pdf" -> parsePdf(filename, bytes);
-            case "md", "markdown" -> parseMarkdown(new String(bytes, StandardCharsets.UTF_8));
-            case "csv" -> parseCsv(new String(bytes, StandardCharsets.UTF_8));
-            case "txt" -> List.of(new ParsedSection(new String(bytes, StandardCharsets.UTF_8), null, null));
+            case "md", "markdown" -> parseMarkdown(text(bytes));
+            case "csv" -> parseCsv(text(bytes));
+            case "txt" -> List.of(new ParsedSection(text(bytes), null, null));
             default -> parseWithTika(filename, bytes);
         };
         List<ParsedSection> nonEmpty = sections.stream().filter(s -> s.text() != null && !s.text().isBlank()).toList();
@@ -70,6 +74,12 @@ public class DocumentParser {
                     + (converted ? "" : " (scans and images need OCR: enable the docling profile)"));
         }
         return nonEmpty;
+    }
+
+    /** UTF-8 without the byte-order mark that Windows tools put in front. */
+    static String text(byte[] bytes) {
+        String s = new String(bytes, StandardCharsets.UTF_8);
+        return s.startsWith("\uFEFF") ? s.substring(1) : s;
     }
 
     private static Resource resource(String filename, byte[] bytes) {
@@ -104,8 +114,19 @@ public class DocumentParser {
                 : List.of(new ParsedSection(TableText.rows(rows.get(0), rows.subList(1, rows.size())), null, null));
     }
 
-    /** Replaces pipe tables (a header line followed by a |---| line) with one sentence per row. */
+    /** Replaces pipe tables (a header line followed by a |---| line) with one sentence per row, outside code blocks. */
     static String expandMarkdownTables(String text) {
+        StringBuilder out = new StringBuilder();
+        Matcher fence = MD_FENCE.matcher(text);
+        int start = 0;
+        while (fence.find()) {
+            out.append(expandTables(text.substring(start, fence.start()))).append(fence.group());
+            start = fence.end();
+        }
+        return out.append(expandTables(text.substring(start))).toString();
+    }
+
+    private static String expandTables(String text) {
         List<String> lines = text.lines().toList();
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < lines.size(); i++) {
@@ -133,10 +154,15 @@ public class DocumentParser {
 
     static List<ParsedSection> parseMarkdown(String text) {
         List<ParsedSection> out = new ArrayList<>();
+        List<MatchResult> code = MD_FENCE.matcher(text).results().toList();
         Matcher m = MD_HEADING.matcher(text);
         int start = 0;
         String heading = null;
         while (m.find()) {
+            int at = m.start();
+            if (code.stream().anyMatch(c -> c.start() <= at && at < c.end())) {
+                continue; // a comment in a code sample
+            }
             addIfText(out, text.substring(start, m.start()), heading);
             heading = m.group(2).trim();
             start = m.end();

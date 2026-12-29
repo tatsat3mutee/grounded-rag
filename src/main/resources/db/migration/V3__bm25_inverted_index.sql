@@ -3,6 +3,8 @@
 -- ts_rank_cd knows nothing about how rare a term is, and rarity is most of what makes keyword
 -- ranking work (docs/EVALUATION.md has the comparison). This replaces the tsvector column and its
 -- GIN index with an inverted index: one row per (space, term, chunk) of an ACTIVE document.
+-- Stop all old instances before upgrading: they search the tsv column dropped here, and do not fill
+-- the new index. Headings of stored documents are redacted by migration 2.1 before they are indexed.
 -- Statistics are per space, so one tenant's documents never influence another tenant's ranking.
 
 -- One definition of "a term" for documents and queries. Hyphens and slashes become spaces because

@@ -57,11 +57,11 @@ class RetrievalQualityGateTest {
     }
 
     // Measured 2026-12 on 38 answerable questions: recall 1.000, MRR 0.901, grounded 1.000, facts 0.816,
-    // false abstentions 0.132 (5 paraphrases: h05, h16, p04, p06, t04). That limit was 0.12 before the
-    // table questions; one of them is a paraphrase, which word overlap cannot recognise. See docs/EVALUATION.md.
+    // false abstentions 0.105 (4 of 38: worded differently
+    // from the source, which word overlap cannot recognise). See docs/EVALUATION.md.
     static final double BASELINE_RECALL = 0.97;
     static final double BASELINE_MRR = 0.85;
-    static final double BASELINE_FALSE_ABSTAIN = 0.14;
+    static final double BASELINE_FALSE_ABSTAIN = 0.12;
     static final double BASELINE_GROUNDED = 0.95;
     static final double BASELINE_FACTS = 0.75;
 }

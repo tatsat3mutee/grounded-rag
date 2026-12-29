@@ -15,7 +15,7 @@ The same rendering applies to Markdown tables and CSV in every profile.
 The built-in parser stays the default, so the project still runs with no infrastructure. Markdown,
 text and CSV never go to Docling: they already have their structure.
 
-**If Docling fails, the document fails**, with the reason in its status, and the previous version keeps
+**If Docling fails, or converts only part of the document, the document fails**, with the reason in its status, and the previous version keeps
 serving. Falling back to the plain parser would index a worse version of the document, and nobody
 would know why its tables can't be found.
 
