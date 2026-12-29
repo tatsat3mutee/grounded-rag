@@ -100,7 +100,7 @@ That way a small space still returns k results instead of being starved by the p
 | State | Where | Why |
 |---|---|---|
 | Documents, chunks, traces | Postgres | Durable, transactional, queryable |
-| Conversation memory | In-process LRU, keyed by principal and conversation | Short-lived and cheap to lose. For more than one instance, move it to Redis behind the same class |
+| Conversation memory | Postgres through Spring AI's `JdbcChatMemoryRepository`, keyed by principal and conversation (bounded in-process store in the default profile) | Follow-ups survive restarts and work across replicas |
 | Answer cache | In-process, bounded, with a TTL | Per-instance caching is still correct, because invalidation is by corpus version rather than by purge |
 
 ## Failure behaviour
