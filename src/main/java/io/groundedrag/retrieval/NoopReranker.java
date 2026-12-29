@@ -40,7 +40,6 @@ public class NoopReranker implements Reranker {
             return 0;
         }
         Set<String> available = new HashSet<>();
-        List<String> sequences = evidence.stream().map(e -> " " + String.join(" ", TextAnalyzer.searchTerms(e)) + " ").toList();
         evidence.forEach(e -> {
             available.addAll(TextAnalyzer.terms(e));
             available.addAll(TextAnalyzer.searchTerms(e)); // as the keyword index: "parental-leave" also covers "parental"
@@ -50,9 +49,7 @@ public class NoopReranker implements Reranker {
         for (String t : terms) {
             double w = t.chars().anyMatch(Character::isDigit) ? 2 : 1;
             total += w;
-            // "NW-4291" is also covered by "NW 4291", but only by its parts next to each other.
-            String parts = " " + String.join(" ", TextAnalyzer.searchTerms(t)) + " ";
-            if (available.contains(t) || (!parts.isBlank() && sequences.stream().anyMatch(e -> e.contains(parts)))) {
+            if (available.contains(t) || evidence.stream().anyMatch(e -> TextAnalyzer.mentions(e, t))) {
                 found += w;
             }
         }

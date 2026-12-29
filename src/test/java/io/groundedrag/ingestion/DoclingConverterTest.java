@@ -217,4 +217,16 @@ class DoclingConverterTest {
         assertThat(converter(doc, 1, Duration.ofSeconds(10)).convert("t.pdf", new byte[] {1})).singleElement()
                 .satisfies(s -> assertThat(s.text()).isEqualTo("Region.\n\nTokyo; Hotel limit: 350."));
     }
+
+    @Test
+    void aSecondHeaderRowCountsAfterAPartlyMarkedOne() throws Exception {
+        String doc = """
+                {"status":"success","document":{"json_content":{"body":{"children":[{"$ref":"#/tables/0"}]},
+                 "tables":[{"label":"table","data":{"grid":[
+                   [{"text":"Year"},{"text":"Revenue","column_header":true},{"text":"Revenue","column_header":true}],
+                   [{"text":""},{"text":"EU","column_header":true},{"text":"US","column_header":true}],
+                   [{"text":"2025"},{"text":"10"},{"text":"20"}]]}}]}}}""";
+        assertThat(converter(doc, 1, Duration.ofSeconds(10)).convert("t.pdf", new byte[] {1})).singleElement()
+                .satisfies(s -> assertThat(s.text()).endsWith("2025; Revenue EU: 10; Revenue US: 20."));
+    }
 }

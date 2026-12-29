@@ -82,7 +82,7 @@ class DocumentParserTest {
     void csvRowsCarryTheirColumnNames() {
         List<ParsedSection> s = parser.parse("a.csv", "sku;name;price\r\nA1;\"Desk; oak\";1,250\r\nB2;\"The \"\"big\"\" one\";99"
                 .getBytes(StandardCharsets.UTF_8));
-        assertThat(s.get(0).text()).isEqualTo("sku: A1; name: Desk; oak; price: 1,250.\n\nsku: B2; name: The \"big\" one; price: 99.");
+        assertThat(s.get(0).text()).isEqualTo("sku: A1; name: Desk;\u00A0oak; price: 1,250.\n\nsku: B2; name: The \"big\" one; price: 99.");
     }
 
     private static byte[] pdf(String... pages) throws Exception {

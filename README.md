@@ -192,7 +192,7 @@ other. Method, the 46k-chunk run, and the iterative-scan evidence: [docs/PERFORM
 
 ## Quality gates
 
-`./mvnw verify` (CI on every push) runs 181 tests and fails the build on any of these:
+`./mvnw verify` (CI on every push) runs 189 tests and fails the build on any of these:
 
 - **Architecture rules (ArchUnit):** domain packages carry no Spring web or security types, only
   the store touches JDBC, and there are no package cycles.

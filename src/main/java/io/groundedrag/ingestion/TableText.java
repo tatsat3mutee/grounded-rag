@@ -38,10 +38,11 @@ final class TableText {
 
     /**
      * One line, and no sentence break inside a cell: a no-break space after "St." keeps "St. Louis" and
-     * the rest of its row together wherever text is cut into sentences.
+     * the rest of its row together wherever text is cut into sentences. The same after a semicolon, so
+     * that "; " always separates two cells.
      */
     private static String clean(String cell) {
-        return cell == null ? "" : cell.replaceAll("\\s+", " ").strip().replaceAll("(?<=[.!?]) ", "\u00A0");
+        return cell == null ? "" : cell.replaceAll("\\s+", " ").strip().replaceAll("(?<=[.!?;]) ", "\u00A0");
     }
 
     /**

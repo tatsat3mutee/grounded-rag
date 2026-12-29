@@ -560,7 +560,7 @@ is proven better than BM25 alone.
   abstentions, all worded differently from the source.
 - **Full local stack (Qwen3 embeddings and reranker, Llama 3.2 3B, 4 CPUs):** MRR 1.0; 35/38 expected facts;
   0 false abstentions; 3/3 off-topic and 8/8 near-miss questions refused; about 9 s per answer without a GPU.
-- **Tests:** 181, plus 3 against a live Docling, across unit, contract (in-memory and Postgres), API (including JWT and
+- **Tests:** 189, plus 3 against a live Docling, across unit, contract (in-memory and Postgres), API (including JWT and
   rate limits), architecture rules, socket-level streaming and the evaluation gate. Line coverage
   is about 93%.
 - **Latency (offline models, about 9k chunks, Postgres, JDK 25):** retrieval 8.6 ms p50 and 16 ms

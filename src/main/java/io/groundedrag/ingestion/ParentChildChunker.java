@@ -1,6 +1,7 @@
 package io.groundedrag.ingestion;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -17,9 +18,6 @@ import org.springframework.ai.tokenizer.TokenCountEstimator;
 public class ParentChildChunker {
 
     private static final Pattern SENTENCE_BREAK = Pattern.compile("(?<=[.!?])\\s+(?=[\\p{Lu}\\d\"'(\\[])|\\n\\s*\\n");
-
-    /** "Name: value; Name: value": how TableText writes a row. The first cell may have no name. */
-    private static final Pattern TABLE_ROW = Pattern.compile("[^;]+(; [^;:]+: [^;]+)+");
 
     public record Piece(String parentText, List<String> children, Integer page, String section) {
     }
@@ -63,8 +61,9 @@ public class ParentChildChunker {
                 out.add(s);
                 continue;
             }
-            if (TABLE_ROW.matcher(s).matches()) {
-                splitRow(s, out);
+            String[] cells = s.split("; ");
+            if (isTableRow(cells)) {
+                splitRow(cells, out);
             } else {
                 splitWords(s, out);
             }
@@ -72,26 +71,60 @@ public class ParentChildChunker {
         return out;
     }
 
-    /** A row too long for one child is cut between cells, and every part repeats the first cell, which names the row. */
-    private void splitRow(String row, List<String> out) {
-        String[] cells = row.split("; ");
-        StringBuilder buf = new StringBuilder(cells[0]);
-        for (int i = 1; i < cells.length; i++) {
-            if (buf.length() > cells[0].length() && tokens.estimate(buf + "; " + cells[i]) > childTokens) {
-                addPart(buf + ".", out);
-                buf = new StringBuilder(cells[0]);
-            }
-            buf.append("; ").append(cells[i]);
-        }
-        addPart(buf.toString(), out);
+    /** "Name: value; Name: value", as TableText writes a row. The first cell may have no name. */
+    private static boolean isTableRow(String[] cells) {
+        return cells.length > 1 && Arrays.stream(cells).skip(1).allMatch(c -> c.contains(": "));
     }
 
-    private void addPart(String part, List<String> out) {
-        if (tokens.estimate(part) <= childTokens) {
-            out.add(part);
-        } else {
-            splitWords(part, out);
+    /**
+     * A row too long for one child is cut between cells, and every part starts with the cells that name
+     * the row. Nothing marks those, so they are taken to be the first cell and the short text cells after it,
+     * up to the first figure: "Region: Tokyo; Tier: Gold" in front of "Hotel limit: 350".
+     */
+    private void splitRow(String[] cells, List<String> out) {
+        String key = cells[0];
+        int next = 1;
+        while (next < cells.length && cells[next].chars().noneMatch(Character::isDigit)
+                && tokens.estimate(key + "; " + cells[next]) <= childTokens / 3) {
+            key += "; " + cells[next++];
         }
+        if (tokens.estimate(key) > childTokens / 2) {
+            splitWords(String.join("; ", cells), out);
+            return;
+        }
+        String part = key;
+        for (; next < cells.length; next++) {
+            String cell = cells[next];
+            if (tokens.estimate(part + "; " + cell) <= childTokens) {
+                part += "; " + cell;
+                continue;
+            }
+            if (!part.equals(key)) {
+                out.add(part + ".");
+            }
+            part = key + "; " + cell;
+            if (tokens.estimate(part) > childTokens) {
+                part = splitCell(key, cell, out);
+            }
+        }
+        if (!part.equals(key)) {
+            out.add(part);
+        }
+    }
+
+    /** Cuts one long value into parts that each repeat the row's key and the column's name; returns the last. */
+    private String splitCell(String key, String cell, List<String> out) {
+        int value = cell.indexOf(": ") + 2;
+        String start = key + "; " + cell.substring(0, value);
+        StringBuilder buf = new StringBuilder(start);
+        for (String word : cell.substring(value).split("[ \u00A0]")) {
+            if (buf.length() > start.length() && tokens.estimate(buf + " " + word) > childTokens) {
+                out.add(buf.toString());
+                buf = new StringBuilder(start);
+            }
+            buf.append(buf.length() == start.length() ? "" : " ").append(word);
+        }
+        return buf.toString();
     }
 
     private void splitWords(String s, List<String> out) {

@@ -72,4 +72,33 @@ class ParentChildChunkerTest {
         assertThat(parts).hasSizeGreaterThan(1).allMatch(p -> p.startsWith("City: Tokyo; "));
         assertThat(String.join(" ", parts)).contains("Hotel limit: 350 USD", "Laundry limit: 15 USD");
     }
+
+    private static java.util.List<String> split(java.util.List<String> header, String... row) {
+        return new ParentChildChunker(io.groundedrag.Fixtures.TOKENS, 100, 30, 5)
+                .sentences(TableText.rows(header, java.util.List.of(java.util.List.of(row))));
+    }
+
+    @Test
+    void everyPartOfAWideRowCarriesItsWholeKey() {
+        var parts = split(java.util.List.of("Region", "Tier", "Hotel limit", "Meal limit", "Taxi limit", "Laundry limit"),
+                "Tokyo", "Gold", "350 USD per night", "95 USD per day", "40 USD per day", "15 USD per week");
+        assertThat(parts).hasSizeGreaterThan(1).allMatch(p -> p.startsWith("Region: Tokyo; Tier: Gold; "));
+        assertThat(String.join(" ", parts)).contains("Hotel limit: 350", "Laundry limit: 15");
+    }
+
+    @Test
+    void aSemicolonInsideACellDoesNotEndIt() {
+        var parts = split(java.util.List.of("SKU", "Name", "Price", "Stock", "Weight"),
+                "A1", "Desk; oak; with 2 drawers", "1250 EUR without tax", "14 pieces in Berlin", "38 kg with packaging");
+        assertThat(parts).hasSizeGreaterThan(1).allMatch(p -> p.startsWith("SKU: A1; "));
+        assertThat(String.join(" ", parts)).contains("Name: Desk;\u00A0oak;\u00A0with 2 drawers", "Weight: 38 kg");
+    }
+
+    @Test
+    void everyPartOfALongCellCarriesTheRowKeyAndTheColumn() {
+        var parts = split(java.util.List.of("SKU", "Description"), "A1", "word ".repeat(80) + "end");
+        assertThat(parts).hasSizeGreaterThan(2).allMatch(p -> p.startsWith("SKU: A1; Description: word"))
+                .allMatch(p -> io.groundedrag.Fixtures.TOKENS.estimate(p) <= 30);
+        assertThat(String.join(" ", parts).split("word", -1)).hasSize(81);
+    }
 }

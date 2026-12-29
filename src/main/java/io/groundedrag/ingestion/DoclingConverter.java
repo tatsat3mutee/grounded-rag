@@ -266,16 +266,19 @@ public class DoclingConverter implements DocumentConverter {
         private static String table(JsonNode grid) {
             Map<Integer, Set<String>> names = new TreeMap<>();
             List<List<String>> rows = new ArrayList<>();
+            boolean inHeader = true;
             for (JsonNode row : grid) {
                 List<String> cells = new ArrayList<>();
                 List<String> marked = new ArrayList<>();
                 for (JsonNode cell : row) {
-                    boolean name = rows.isEmpty() && cell.path("column_header").asBoolean(false);
+                    boolean name = inHeader && cell.path("column_header").asBoolean(false);
                     String value = cell.path("text").asString("").strip();
                     marked.add(name ? value : "");
                     cells.add(name ? "" : value);
                 }
                 if (marked.stream().allMatch(String::isEmpty)) {
+                    // A blank first row does not end the header.
+                    inHeader &= cells.stream().allMatch(String::isEmpty);
                     rows.add(cells);
                     continue;
                 }

@@ -241,4 +241,16 @@ public abstract class KnowledgeStoreContract {
         assertThat(hits).singleElement().satisfies(h -> assertThat(h.sourceName()).doesNotContain("jane"));
         assertThat(store().keywordSearch(io.groundedrag.Fixtures.spaces("names"), "jane", f.embedder.embed("jane"), 5)).isEmpty();
     }
+
+    @Test
+    void aSingleDigitTellsTwoCodesApart() {
+        var f = new io.groundedrag.Fixtures(store(), Runnable::run);
+        f.ingest("codes", "a.md", "NW-1 means wait.");
+        f.ingest("codes", "b.md", "NW-2 means stop.");
+        var embedding = f.embedder.embed("code");
+        for (String code : java.util.List.of("1", "2")) {
+            var hits = store().keywordSearch(io.groundedrag.Fixtures.spaces("codes"), "NW-" + code, embedding, 5);
+            assertThat(hits.get(0).text()).contains("NW-" + code);
+        }
+    }
 }

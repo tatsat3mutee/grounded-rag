@@ -64,4 +64,25 @@ class ContextAssemblerTest {
         assertThat(new io.groundedrag.generation.ExtractiveAnswerGenerator().generate(q, java.util.List.of(), sources))
                 .isEqualTo("It is 26 weeks [1].");
     }
+
+    @Test
+    void aSimilarCodeIsNoEvidence() {
+        assertThat(NoopReranker.evidenceCoverage("NW-1", java.util.List.of("NW-2 means wait."))).isZero();
+        assertThat(NoopReranker.evidenceCoverage("NW-1", java.util.List.of("NW 1 means wait."))).isEqualTo(1);
+        assertThat(NoopReranker.evidenceCoverage("IN-4291", java.util.List.of("NW-4291 means wait."))).isZero();
+        assertThat(NoopReranker.evidenceCoverage("IN-4291", java.util.List.of("IN 4291 means wait."))).isEqualTo(1);
+    }
+
+    @Test
+    void aCodeThatIsOnlyInTheFileNameIsAnswered() {
+        for (String name : java.util.List.of("NW-4291.md", "NW 4291.md")) {
+            Fixtures f = new Fixtures();
+            f.ingest("p", name, "Wait five seconds.");
+            String q = "What does NW-4291 mean?";
+            var r = f.retriever.retrieve(q, f.embedder.embed(q), Fixtures.spaces("p"));
+            var sources = new ContextAssembler(f.store, Fixtures.TOKENS, 3000, true).assemble(r.chunks());
+            assertThat(new io.groundedrag.generation.ExtractiveAnswerGenerator().generate(q, java.util.List.of(), sources))
+                    .isEqualTo("Wait five seconds [1].");
+        }
+    }
 }
